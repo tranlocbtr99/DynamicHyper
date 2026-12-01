@@ -41,7 +41,6 @@ class DynamicNotificationService : NotificationListenerService() {
     private lateinit var bluetoothIslandManager: BluetoothIslandManager
     private lateinit var callIslandManager: CallIslandManager
     private lateinit var mediaIslandManager: MediaIslandManager
-    private lateinit var unlockIslandManager: UnlockIslandManager
 
     private val activeDynamicIslands = ConcurrentHashMap<String, Int>()
     private val expandingNotificationKeys = ConcurrentHashMap.newKeySet<String>()
@@ -59,19 +58,7 @@ class DynamicNotificationService : NotificationListenerService() {
         override fun onReceive(context: Context?, intent: Intent?) {
             val action = intent?.action ?: return
             when (action) {
-                Intent.ACTION_SCREEN_OFF -> {
-                    unlockIslandManager.onScreenOff()
-                    idleIslandManager.onScreenLockStateChanged(action)
-                    reconcileActiveIslandsAndRestoreIdle(forceReassert = false)
-                }
-                Intent.ACTION_SCREEN_ON -> {
-                    unlockIslandManager.onScreenOnIfUnlocked()
-                    idleIslandManager.onScreenLockStateChanged(action)
-                    reconcileActiveIslandsAndRestoreIdle(forceReassert = false)
-                }
-                Intent.ACTION_USER_PRESENT -> {
-                    // Đặt blocker "unlock" TRƯỚC khi idleIslandManager chạy để không nháy đè nhau
-                    unlockIslandManager.onUserPresent()
+                Intent.ACTION_SCREEN_OFF, Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT -> {
                     idleIslandManager.onScreenLockStateChanged(action)
                     reconcileActiveIslandsAndRestoreIdle(forceReassert = false)
                 }
@@ -120,7 +107,6 @@ class DynamicNotificationService : NotificationListenerService() {
         callIslandManager = CallIslandManager(this, serviceScope, prefs)
         mediaIslandManager = MediaIslandManager(this, serviceScope, prefs)
         mediaIslandManager.startListening()
-        unlockIslandManager = UnlockIslandManager(this, serviceScope, prefs)
 
         serviceScope.launch {
             prefs.isVpnIslandEnabled.collect { enabled ->
@@ -909,7 +895,6 @@ class DynamicNotificationService : NotificationListenerService() {
 
     override fun onDestroy() {
         super.onDestroy()
-        unlockIslandManager.cancelIfActive()
         mediaIslandManager.stopListening()
         vpnIslandManager.stopListening()
         chargingIslandManager.stopListening()

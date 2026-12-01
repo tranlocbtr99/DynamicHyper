@@ -88,7 +88,6 @@ internal fun FeaturesTabScreen(
     val isVpnEnabled by prefs.isVpnIslandEnabled.collectAsState(initial = true)
     val isRingerEnabled by prefs.isRingerIslandEnabled.collectAsState(initial = true)
     val isBluetoothEnabled by prefs.isBluetoothIslandEnabled.collectAsState(initial = true)
-    val isUnlockEnabled by prefs.isUnlockIslandEnabled.collectAsState(initial = true)
     val isPaletteColorEnabled by prefs.isPaletteColorEnabled.collectAsState(initial = true)
     val isChargingEnabled by prefs.isChargingEnabled.collectAsState(initial = true)
     val isChargingWattageEnabled by prefs.isChargingWattageEnabled.collectAsState(initial = true)
@@ -269,39 +268,6 @@ internal fun FeaturesTabScreen(
                 checked = isBluetoothEnabled,
                 onCheckedChange = { scope.launch { prefs.setBluetoothIslandEnabled(it) } }
             )
-
-            HorizontalDivider(color = GlassBorderSubtle, modifier = Modifier.padding(vertical = 4.dp))
-
-            GlassSettingItem(
-                title = "Hiệu Ứng Đảo Mở Khóa (Unlock)",
-                subtitle = "Hiển thị hiệu ứng ổ khóa mở kiểu Face ID quanh camera khi mở khóa màn hình, tự trả về Đảo Chờ sau 2s",
-                checked = isUnlockEnabled,
-                onCheckedChange = { scope.launch { prefs.setUnlockIslandEnabled(it) } }
-            )
-
-            if (isUnlockEnabled) {
-                val ctx = androidx.compose.ui.platform.LocalContext.current
-                Box(
-                    modifier = Modifier
-                        .padding(start = 8.dp, bottom = 6.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(AppleGreen.copy(alpha = 0.16f))
-                        .clickable {
-                            val ok = com.ltm.dynamichyper.feature.islands.UnlockIslandManager.triggerTestUnlock(ctx)
-                            android.widget.Toast.makeText(
-                                ctx,
-                                if (ok) "Đang chạy thử hiệu ứng Đảo Mở Khóa..." else "Dịch vụ thông báo chưa kết nối!",
-                                android.widget.Toast.LENGTH_SHORT
-                            ).show()
-                        }
-                        .padding(horizontal = 12.dp, vertical = 6.dp)
-                ) {
-                    Text(
-                        text = "🔓 Thử hiệu ứng Mở khóa ngay",
-                        style = Typography.bodyMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = AppleGreen)
-                    )
-                }
-            }
 
             HorizontalDivider(color = GlassBorderSubtle, modifier = Modifier.padding(vertical = 4.dp))
 
