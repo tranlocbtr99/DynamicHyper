@@ -50,13 +50,17 @@ class VpnIslandManager(private val context: Context) {
         }
     }
 
+    private var isListening = false
+
     fun startListening() {
+        if (isListening) return
         try {
             val request = NetworkRequest.Builder()
                 .addTransportType(NetworkCapabilities.TRANSPORT_VPN)
                 .removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
                 .build()
             connectivityManager.registerNetworkCallback(request, networkCallback)
+            isListening = true
 
             if (hasActiveVpn()) {
                 isVpnActive = true
@@ -68,9 +72,13 @@ class VpnIslandManager(private val context: Context) {
     }
 
     fun stopListening() {
-        try {
-            connectivityManager.unregisterNetworkCallback(networkCallback)
-        } catch (_: Exception) {}
+        if (isListening) {
+            try {
+                connectivityManager.unregisterNetworkCallback(networkCallback)
+            } catch (_: Exception) {}
+            isListening = false
+        }
+        isVpnActive = false
         hideVpnIsland()
     }
 
@@ -115,8 +123,20 @@ class VpnIslandManager(private val context: Context) {
                         "pic": "miui.focus.pic_$PIC_VPN_LOCK"
                       },
                       "textInfo": {
-                        "title": "VPN Bảo Mật",
-                        "content": "Kết nối an toàn đang bật",
+                        "title": "",
+                        "content": "",
+                        "showHighlightColor": false
+                      }
+                    },
+                    "imageTextInfoRight": {
+                      "type": 1,
+                      "picInfo": {
+                        "type": 1,
+                        "pic": "miui.focus.pic_hidden_pixel"
+                      },
+                      "textInfo": {
+                        "title": "VPN",
+                        "content": "",
                         "showHighlightColor": true
                       }
                     }
@@ -141,13 +161,16 @@ class VpnIslandManager(private val context: Context) {
                 canvas.drawCircle(48f, 48f, 38f, paint)
             }
 
-            val pics = mapOf(PIC_VPN_LOCK to vpnDotBmp)
+            val pics = mapOf(
+                PIC_VPN_LOCK to vpnDotBmp,
+                "hidden_pixel" to FocusProtocolHelper.HIDDEN_PIXEL_BITMAP
+            )
 
             val notification = FocusProtocolHelper.buildFocusNotification(
                 context = context,
                 title = "VPN Bảo Mật",
                 content = "Đang bảo vệ lưu lượng mạng",
-                smallIconRes = R.drawable.ic_launcher_foreground,
+                smallIconRes = R.drawable.ic_stat_dynamic_hyper,
                 jsonParam = jsonParam,
                 pics = pics,
                 isOngoing = true,
@@ -163,6 +186,8 @@ class VpnIslandManager(private val context: Context) {
     }
 
     private fun hideVpnIsland() {
+        com.ltm.dynamichyper.core.IslandProbe.cancelTrack(VPN_NOTIFICATION_ID)
+        com.ltm.dynamichyper.core.ShizukuEngine.clearPostedActiveId(VPN_NOTIFICATION_ID)
         try {
             NotificationManagerCompat.from(context).cancel(VPN_NOTIFICATION_ID)
         } catch (_: Exception) {}

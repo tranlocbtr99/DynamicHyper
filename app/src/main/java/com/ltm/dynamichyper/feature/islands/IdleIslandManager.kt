@@ -38,6 +38,7 @@ class IdleIslandManager(
     companion object {
         const val IDLE_ISLAND_ID = 9999
         private const val PIC_IDLE_DOT = "idle_dot"
+        private const val PIC_IDLE_SMALL = "idle_small"
         private const val PIC_IDLE_LEFT = "idle_left"
         private const val PIC_HIDDEN = "hidden_pixel"
         private const val REASSERT_DELAY_MS = 450L
@@ -136,8 +137,8 @@ class IdleIslandManager(
                 // Thông tin hiển thị trên thẻ bung mở rộng (Expanded Card) và thông số ngắn bên phải viên thuốc
                 val (notifTitle, notifContent, pillRightText, highlightColor) = when (style) {
                     "weather" -> Quad(
-                        "${weather.iconEmoji} ${weather.temp}°C • ${weather.condition} (Cảm giác ${weather.apparentTemp}°C)",
-                        "${weather.city} • Ẩm ${weather.humidity}% • Gió ${weather.windSpeed} km/h • ${weather.tempMin}°–${weather.tempMax}°C",
+                        "${weather.iconEmoji} ${weather.temp}°C • ${weather.condition} • ${weather.city}",
+                        "Cảm giác ${weather.apparentTemp}°C • Ẩm ${weather.humidity}% • ${weather.tempMin}°–${weather.tempMax}°C",
                         "${weather.temp}°C",
                         "#FFD60A"
                     )
@@ -177,11 +178,14 @@ class IdleIslandManager(
                     isLocked = isLocked
                 )
 
+                val dotBmp = IdleIslandRenderer.renderIdleDotBitmap(context, style)
+                val smallBmp = if (style == "minimal") IdleIslandRenderer.renderMinimalSmallIcon() else dotBmp
                 val bigWidgetBmp = IdleIslandRenderer.renderBigWidgetIcon(context, style)
                 val pics = mapOf(
-                    PIC_IDLE_DOT to IdleIslandRenderer.renderIdleDotBitmap(context, style),
+                    PIC_IDLE_DOT to dotBmp,
+                    PIC_IDLE_SMALL to smallBmp,
                     PIC_IDLE_LEFT to bigWidgetBmp,
-                    PIC_HIDDEN to Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+                    PIC_HIDDEN to FocusProtocolHelper.HIDDEN_PIXEL_BITMAP
                 )
 
                 val contentIntent = PendingIntent.getActivity(
@@ -207,7 +211,7 @@ class IdleIslandManager(
                     context = context,
                     title = notifTitle,
                     content = notifContent,
-                    smallIconRes = R.drawable.ic_launcher_foreground,
+                    smallIconRes = R.drawable.ic_stat_dynamic_hyper,
                     jsonParam = jsonParam,
                     pics = pics,
                     isOngoing = true,
@@ -268,7 +272,7 @@ class IdleIslandManager(
                 }
                 put("textInfo", JSONObject().apply {
                     put("title", if (style == "minimal" || style == "green_dot") emptyString else "")
-                    put("content", if (style == "minimal" || style == "green_dot") emptyString else "")
+                    put("content", "")
                     put("showHighlightColor", false)
                 })
             }
@@ -305,7 +309,7 @@ class IdleIslandManager(
                 put("smallIslandArea", JSONObject().apply {
                     put("picInfo", JSONObject().apply {
                         put("type", 1)
-                        put("pic", "miui.focus.pic_$PIC_IDLE_DOT")
+                        put("pic", "miui.focus.pic_$PIC_IDLE_SMALL")
                     })
                 })
             }
@@ -377,6 +381,10 @@ class IdleIslandManager(
                 delay(12 * 1000L)
                 tickCount++
                 try {
+                    // Tạm nghỉ khi màn hình tắt để tiết kiệm pin (Heartbeat 15 phút & onScreenLockStateChanged vẫn giữ Đảo Chờ 24/7)
+                    val pm = context.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
+                    if (pm != null && !pm.isInteractive) continue
+
                     if (!prefs.isIdleIslandEnabled.first()) continue
                     val currentLocked = FocusProtocolHelper.isKeyguardLocked(context)
                     val lockChanged = (currentLocked != isPhoneLocked)
@@ -438,6 +446,7 @@ class IdleIslandManager(
      *   Đặt `isPhoneLocked = false` và gọi `collapseToAppropriateState` (nếu không có blocker thì phát với `islandProperty = 1`).
      */
     fun onScreenLockStateChanged(action: String) {
+        pendingJob?.cancel()
         lockTransitionJob?.cancel()
         lockTransitionJob = scope.launch {
             if (!prefs.isIdleIslandEnabled.first()) return@launch
@@ -514,7 +523,9 @@ class IdleIslandManager(
         pendingJob?.cancel()
         pendingJob = scope.launch {
             delay(delayMs)
-            val currentLocked = isPhoneLocked || FocusProtocolHelper.isKeyguardLocked(context)
+            val pm = context.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
+            val currentLocked = FocusProtocolHelper.isKeyguardLocked(context) || (pm != null && !pm.isInteractive)
+            isPhoneLocked = currentLocked
             if (prefs.isIdleIslandEnabled.first() && !shouldSuppressIdle(onLockscreen = currentLocked)) {
                 val width = prefs.idleIslandWidth.first()
                 val style = prefs.idleIslandStyle.first()

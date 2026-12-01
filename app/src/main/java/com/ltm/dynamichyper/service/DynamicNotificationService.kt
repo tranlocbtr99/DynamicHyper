@@ -40,8 +40,11 @@ class DynamicNotificationService : NotificationListenerService() {
     private lateinit var ringerIslandManager: RingerIslandManager
     private lateinit var bluetoothIslandManager: BluetoothIslandManager
     private lateinit var callIslandManager: CallIslandManager
+    private lateinit var mediaIslandManager: MediaIslandManager
 
     private val activeDynamicIslands = ConcurrentHashMap<String, Int>()
+    private val expandingNotificationKeys = ConcurrentHashMap.newKeySet<String>()
+    private val messageHistoryByIslandId = ConcurrentHashMap<Int, java.util.ArrayDeque<String>>()
     private val activeDismissJobs = ConcurrentHashMap<String, Job>()
     private val pendingOriginalCancelJobs = ConcurrentHashMap<String, Job>()
     private val lastNotificationContent = ConcurrentHashMap<String, String>()
@@ -56,8 +59,9 @@ class DynamicNotificationService : NotificationListenerService() {
             val action = intent?.action ?: return
             when (action) {
                 Intent.ACTION_SCREEN_OFF, Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT -> {
+                    // Để một mình idleIslandManager.onScreenLockStateChanged() điều phối chuyển đổi islandProperty (chống nháy 2-3 lần)
                     idleIslandManager.onScreenLockStateChanged(action)
-                    reconcileActiveIslandsAndRestoreIdle(forceReassert = true)
+                    reconcileActiveIslandsAndRestoreIdle(forceReassert = false)
                 }
             }
         }
@@ -77,6 +81,7 @@ class DynamicNotificationService : NotificationListenerService() {
 
                 if (sbnKey != null) {
                     activeDynamicIslands.remove(sbnKey)
+                    expandingNotificationKeys.remove(sbnKey)
                     intentionallyRemovedKeys.remove(sbnKey)
                     activeDismissJobs.remove(sbnKey)?.cancel()
                     lastNotificationContent.remove(sbnKey)
@@ -88,17 +93,19 @@ class DynamicNotificationService : NotificationListenerService() {
                     val siblingKeys = activeDynamicIslands.entries.filter { it.value == islandId }.map { it.key }
                     for (k in siblingKeys) {
                         activeDynamicIslands.remove(k)
+                        expandingNotificationKeys.remove(k)
                         intentionallyRemovedKeys.remove(k)
                         activeDismissJobs.remove(k)?.cancel()
                         lastNotificationContent.remove(k)
                     }
+                    messageHistoryByIslandId.remove(islandId)
                     IslandProbe.cancelTrack(islandId)
                     ShizukuEngine.clearPostedActiveId(islandId)
                     try {
                         NotificationManagerCompat.from(this@DynamicNotificationService).cancel(islandId)
                     } catch (_: Exception) {}
                 }
-                idleIslandManager.onEventCountChanged(activeDynamicIslands.size)
+                idleIslandManager.onEventCountChanged(expandingNotificationKeys.size)
             }
         }
     }
@@ -117,6 +124,8 @@ class DynamicNotificationService : NotificationListenerService() {
         bluetoothIslandManager = BluetoothIslandManager(this, serviceScope, prefs)
         bluetoothIslandManager.startListening()
         callIslandManager = CallIslandManager(this, serviceScope, prefs)
+        mediaIslandManager = MediaIslandManager(this, serviceScope, prefs)
+        mediaIslandManager.startListening()
 
         serviceScope.launch {
             prefs.isVpnIslandEnabled.collect { enabled ->
@@ -124,6 +133,14 @@ class DynamicNotificationService : NotificationListenerService() {
                     vpnIslandManager.startListening()
                 } else {
                     vpnIslandManager.stopListening()
+                }
+            }
+        }
+
+        serviceScope.launch {
+            prefs.isMediaIslandEnabled.collect { enabled ->
+                if (!enabled) {
+                    mediaIslandManager.hideMediaIsland()
                 }
             }
         }
@@ -166,11 +183,19 @@ class DynamicNotificationService : NotificationListenerService() {
         if (sbn.packageName == packageName) return
         AppLogger.d(TAG, "Bắt thông báo từ gói: ${sbn.packageName} (id=${sbn.id})")
 
-        // Nhường chỗ cho Native Island & Native MediaSession Island của hệ thống Xiaomi (Yield Policy)
+        // Xử lý trình phát nhạc (EXTRA_MEDIA_SESSION):
+        // Nếu người dùng bật "Trình Phát Nhạc Động" -> chạy Đảo Đĩa Quay + Sóng Âm của Dynamic Hyper;
+        // Nếu tắt -> nhường chỗ cho Đảo Nhạc mặc định của hệ thống Xiaomi.
         val hasNativeMediaSession = sbn.notification.extras?.containsKey(Notification.EXTRA_MEDIA_SESSION) == true
         if (hasNativeMediaSession) {
-            activeNativeMediaKeys.add(sbn.key)
-            IdleIslandManager.setBlockerStatic("native_media", true)
+            serviceScope.launch {
+                if (prefs.isMediaIslandEnabled.first()) {
+                    mediaIslandManager.handleMediaNotification(sbn)
+                } else {
+                    activeNativeMediaKeys.add(sbn.key)
+                    IdleIslandManager.setBlockerStatic("native_media", true)
+                }
+            }
             return
         }
 
@@ -192,14 +217,19 @@ class DynamicNotificationService : NotificationListenerService() {
             val title = sbn.notification.extras?.getString(Notification.EXTRA_TITLE) ?: ""
             val content = sbn.notification.extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString() ?: ""
             IdleIslandManager.setBlockerStatic("nav", true)
-            NavigationIslandManager.showNavIsland(this, title, content)
+            NavigationIslandManager.showNavIsland(this, title, content, sbn)
             return
         }
 
         if (CallIslandManager.isCallNotification(sbn)) {
             Log.i(TAG, "Incoming call detected from ${sbn.packageName}")
-            IdleIslandManager.setBlockerStatic("call", true)
-            callIslandManager.handleCallNotification(sbn)
+            serviceScope.launch {
+                if (prefs.isCallIslandEnabled.first()) {
+                    mediaIslandManager.pauseTemporarilyForNotification(15000L)
+                    IdleIslandManager.setBlockerStatic("call", true)
+                    callIslandManager.handleCallNotification(sbn)
+                }
+            }
             return
         }
 
@@ -207,7 +237,7 @@ class DynamicNotificationService : NotificationListenerService() {
             serviceScope.launch {
                 if (prefs.isScreenRecordingIslandEnabled.first()) {
                     IdleIslandManager.setBlockerStatic("record", true)
-                    ScreenRecordingIslandManager.showRecordingIsland(this@DynamicNotificationService)
+                    ScreenRecordingIslandManager.showRecordingIsland(this@DynamicNotificationService, sbn)
                 }
             }
             return
@@ -245,8 +275,11 @@ class DynamicNotificationService : NotificationListenerService() {
                 CallIslandManager.CALL_ISLAND_ID -> {
                     serviceScope.launch {
                         delay(150L)
-                        idleIslandManager.onEventCountChanged(activeDynamicIslands.size)
+                        idleIslandManager.onEventCountChanged(expandingNotificationKeys.size)
                     }
+                }
+                MediaIslandManager.MEDIA_ISLAND_ID -> {
+                    IdleIslandManager.setBlockerStatic("media", false)
                 }
                 ChargingIslandManager.CHARGING_NOTIFICATION_ID,
                 RingerIslandManager.RINGER_NOTIFICATION_ID,
@@ -265,15 +298,21 @@ class DynamicNotificationService : NotificationListenerService() {
                     if (matchingKeys.isNotEmpty()) {
                         for (k in matchingKeys) {
                             activeDynamicIslands.remove(k)
+                            expandingNotificationKeys.remove(k)
                             activeDismissJobs.remove(k)?.cancel()
                             lastNotificationContent.remove(k)
                             intentionallyRemovedKeys.remove(k)
                         }
-                        idleIslandManager.onEventCountChanged(activeDynamicIslands.size)
+                        messageHistoryByIslandId.remove(sbn.id)
+                        idleIslandManager.onEventCountChanged(expandingNotificationKeys.size)
                     }
                 }
             }
             return
+        }
+
+        if (mediaIslandManager.isActiveKey(sbn.key)) {
+            mediaIslandManager.onMediaNotificationRemoved(sbn.key)
         }
 
         if (activeNativeMediaKeys.remove(sbn.key)) {
@@ -285,8 +324,8 @@ class DynamicNotificationService : NotificationListenerService() {
         }
 
         if (NavigationIslandManager.isNavNotification(sbn)) {
-            NavigationIslandManager.hideNavIsland(this)
             IdleIslandManager.setBlockerStatic("nav", false)
+            NavigationIslandManager.hideNavIsland(this)
         }
 
         if (sbn.key == callIslandManager.getCurrentCallKey()) {
@@ -294,9 +333,9 @@ class DynamicNotificationService : NotificationListenerService() {
             IdleIslandManager.setBlockerStatic("call", false)
         }
 
-        if (sbn.packageName == "com.miui.screenrecorder") {
-            ScreenRecordingIslandManager.hideRecordingIsland(this)
+        if (ScreenRecordingIslandManager.isScreenRecordingNotification(sbn)) {
             IdleIslandManager.setBlockerStatic("record", false)
+            ScreenRecordingIslandManager.hideRecordingIsland(this)
         }
 
         // QUAN TRỌNG: Không dùng `.remove(sbn.key)` tại đây!
@@ -309,19 +348,21 @@ class DynamicNotificationService : NotificationListenerService() {
         }
 
         val dynamicIslandId = activeDynamicIslands.remove(sbn.key)
+        expandingNotificationKeys.remove(sbn.key)
         lastNotificationContent.remove(sbn.key)
         if (dynamicIslandId != null) {
             activeDismissJobs.remove(sbn.key)?.cancel()
             // Chỉ hủy thông báo Đảo nếu không còn key nào khác đang dùng chung dynamicIslandId này
             val stillReferenced = activeDynamicIslands.values.any { it == dynamicIslandId }
             if (!stillReferenced) {
+                messageHistoryByIslandId.remove(dynamicIslandId)
                 IslandProbe.cancelTrack(dynamicIslandId)
                 ShizukuEngine.clearPostedActiveId(dynamicIslandId)
                 try {
                     NotificationManagerCompat.from(this).cancel(dynamicIslandId)
                 } catch (_: Exception) {}
             }
-            idleIslandManager.onEventCountChanged(activeDynamicIslands.size)
+            idleIslandManager.onEventCountChanged(expandingNotificationKeys.size)
         }
 
         serviceScope.launch {
@@ -362,9 +403,11 @@ class DynamicNotificationService : NotificationListenerService() {
                 }
             }
 
-            if (activeDynamicIslands.isEmpty()) {
+            if (expandingNotificationKeys.isEmpty()) {
                 idleIslandManager.onEventCountChanged(0)
             }
+            // Dọn TTL các map chống trùng lặp nếu chạy 24/7 dài ngày
+            pruneStaleCaches(now)
             val isLocked = IdleIslandManager.isPhoneLocked || FocusProtocolHelper.isKeyguardLocked(this)
             if (forceReassert && !IdleIslandManager.shouldSuppressIdle(onLockscreen = isLocked)) {
                 idleIslandManager.reassert(force = true, delayMs = 150L)
@@ -439,14 +482,15 @@ class DynamicNotificationService : NotificationListenerService() {
             // Nếu đây là thông báo Bubble container phụ của Messenger (id in 20000..20999) hoặc bong bóng đang mở trên màn hình,
             // hoặc nội dung của người gửi này đã được hiển thị trên Đảo rồi -> BỎ QUA 100% và KHÔNG gọi cancelNotification!
             val senderKey = "${sbn.packageName}|$title"
-            val lastTextForSender = lastContentPerSender[senderKey]
+            val bubbleContentKey = "${sbn.packageName}|$title|$text|-1"
+            val lastContentForSender = lastContentPerSender[senderKey]
             val lastTimeForSender = lastSenderTimestamp[senderKey] ?: 0L
             val isMessengerSecondaryBubble = (sbn.packageName == "com.facebook.orca" && sbn.id in 20000..20999)
             val isBubbleExpandedOrSuppressed = try {
                 notif.bubbleMetadata?.isNotificationSuppressed == true || notif.bubbleMetadata?.autoExpandBubble == true
             } catch (_: Throwable) { false }
 
-            if (isBubbleExpandedOrSuppressed || lastTextForSender == text || (isMessengerSecondaryBubble && now - lastTimeForSender < 3000L)) {
+            if (isBubbleExpandedOrSuppressed || lastContentForSender == bubbleContentKey || (isMessengerSecondaryBubble && now - lastTimeForSender < 3000L)) {
                 return
             }
         }
@@ -488,23 +532,36 @@ class DynamicNotificationService : NotificationListenerService() {
         lastContentPerSender[senderKey] = contentKey
         lastSenderTimestamp[senderKey] = now
 
-        // Gom chung ID theo gói ứng dụng + người gửi/tiêu đề để cập nhật gọn trên 1 thẻ duy nhất, không đẻ nhiều thẻ trùng
-        val dynamicIslandId = "${sbn.packageName}|${title.ifBlank { sbn.key }}".hashCode()
+        // Gom chung ID theo gói ứng dụng + người gửi/tiêu đề, tránh đụng -1 và dải ID cố định 6000..10000
+        val dynamicIslandId = computeSafeIslandId("${sbn.packageName}|${title.ifBlank { sbn.key }}")
         activeDynamicIslands[sbn.key] = dynamicIslandId
+        expandingNotificationKeys.add(sbn.key)
         activeDismissJobs.remove(sbn.key)?.cancel()
-        idleIslandManager.onEventCountChanged(activeDynamicIslands.size)
+        mediaIslandManager.pauseTemporarilyForNotification(6000L)
+        idleIslandManager.onEventCountChanged(expandingNotificationKeys.size)
+
+        // Lưu lịch sử tối đa 5 tin nhắn gần nhất theo dynamicIslandId để hiển thị trọn vẹn trên Trung tâm thông báo
+        val inboxLines: List<String> = if (!isMedia && !isAlarm && progressPercent == null && text.isNotBlank()) {
+            val history = messageHistoryByIslandId.computeIfAbsent(dynamicIslandId) { java.util.ArrayDeque() }
+            synchronized(history) {
+                if (history.peekLast() != text) {
+                    if (history.size >= 5) history.removeFirst()
+                    history.addLast(text)
+                }
+                history.toList()
+            }
+        } else {
+            emptyList()
+        }
 
         // QUY TẮC CHỐNG TRÙNG LẶP TRÊN TRUNG TÂM THÔNG BÁO, GIỮ ÂM THANH GỐC & BẢO VỆ CUỘC GỌI 100%:
-        // - Bảo vệ 3 lớp cho Cuộc gọi: Nếu thông báo có CATEGORY_CALL, fullScreenIntent hoặc là CallNotification
-        //   thì TUYỆT ĐỐI KHÔNG BAO GIỜ gọi cancelNotification!
-        // - Nếu thông báo gốc là Bubble (`isBubbleAttached == true`): TUYỆT ĐỐI KHÔNG gọi `cancelNotification(sbn.key)`
-        //   vì nếu xóa thông báo của Bubble đang mở, Messenger sẽ lập tức re-post lại 9 lần/giây!
         val isCallOrFullScreen = notif.category == Notification.CATEGORY_CALL ||
             notif.fullScreenIntent != null ||
             CallIslandManager.isCallNotification(sbn)
         // Khi máy đang khoá / màn hình tắt: GIỮ NGUYÊN thông báo gốc để nó hiện trên màn hình khoá
         // với âm thanh, rung và quyền lockscreen của chính app gốc (tránh lỡ thông báo).
         val lockedNow = isDeviceLockedOrScreenOff()
+        val suppressFloat = !isAlarm && shouldSuppressFloatForDndOrLandscape()
         val willCancelOriginal = !sbn.isOngoing &&
             !isCallOrFullScreen &&
             !isMedia &&
@@ -514,7 +571,7 @@ class DynamicNotificationService : NotificationListenerService() {
             !isBubbleAttached &&
             !lockedNow
         val showInNotificationShade = willCancelOriginal || isAlarm
-        AppLogger.i(TAG, "Notif ${sbn.packageName}: locked=$lockedNow, cancelOriginal=$willCancelOriginal, shade=$showInNotificationShade")
+        AppLogger.i(TAG, "Notif ${sbn.packageName}: locked=$lockedNow, suppressFloat=$suppressFloat, cancelOriginal=$willCancelOriginal, shade=$showInNotificationShade")
         val preserveOriginalSound = prefs.isIslandSoundEnabled.first()
 
         val notification = NotificationPayloadBuilder.buildAppFocusNotification(
@@ -529,7 +586,9 @@ class DynamicNotificationService : NotificationListenerService() {
             isPaletteEnabled = prefs.isPaletteColorEnabled.first(),
             isGradientGlow = prefs.isNotificationGradientGlow.first(),
             dynamicIslandId = dynamicIslandId,
-            showInNotificationShade = showInNotificationShade
+            showInNotificationShade = showInNotificationShade,
+            suppressFloat = suppressFloat,
+            inboxLines = inboxLines
         )
 
         FocusProtocolHelper.postNotificationSafely(this, dynamicIslandId, notification, scope = serviceScope)
@@ -537,9 +596,6 @@ class DynamicNotificationService : NotificationListenerService() {
         if (willCancelOriginal) {
             pendingOriginalCancelJobs.remove(sbn.key)?.cancel()
             if (preserveOriginalSound && isNewMessage) {
-                // Đánh dấu trước vào intentionallyRemovedKeys để bộ lọc Group Summary biết thông báo con sắp được ẩn,
-                // sau đó chờ đúng 1200ms cho Android NotificationPlayer & Vibrator phát trọn vẹn 100% tiếng chuông
-                // và nhịp rung đặc trưng của Zalo/Messenger rồi mới rút thông báo gốc khỏi Trung tâm thông báo!
                 intentionallyRemovedKeys[sbn.key] = now
                 pendingOriginalCancelJobs[sbn.key] = serviceScope.launch {
                     delay(1200L)
@@ -555,19 +611,22 @@ class DynamicNotificationService : NotificationListenerService() {
         AppLogger.i(TAG, "Đã gửi thông báo Focus cho ${sbn.packageName} (id=$dynamicIslandId, media=$isMedia, bubble=$isBubbleAttached, sound=$preserveOriginalSound)")
 
         // Cơ chế collapseToAppropriateState cho thông báo:
-        // Sau khi thông báo bung Đảo lớn xong (5.5s), tự động nhả blocker "notif" để Đảo Chờ 24/7 luôn sống;
-        // nếu người dùng tắt "Giữ Đảo Thu Nhỏ" (!isPersistent) thì hủy luôn thông báo Focus của app đó.
+        // Sau khi thông báo bung Đảo lớn xong (5.5s), chỉ gỡ khỏi expandingNotificationKeys để nhả blocker "notif"
+        // giúp Đảo Chờ 24/7 luôn sống lại đúng hẹn, đồng thời GIỮ mapping activeDynamicIslands để nếu app gốc xóa
+        // thông báo (ví dụ đọc trên máy tính) thì thẻ Focus vẫn được dọn sạch, không mồ côi.
         val isPersistent = prefs.isPersistentNotificationIsland.first()
         if (!isMedia && !isAlarm && progressPercent == null) {
             val dismissJob = serviceScope.launch {
                 delay(5500L)
-                activeDynamicIslands.remove(sbn.key)
+                expandingNotificationKeys.remove(sbn.key)
                 activeDismissJobs.remove(sbn.key)
                 // Nếu thẻ gốc đã bị ẩn thì thẻ Focus là bản DUY NHẤT của tin nhắn → không được huỷ
                 if (!isPersistent && !willCancelOriginal) {
+                    activeDynamicIslands.remove(sbn.key)
                     intentionallyRemovedKeys.remove(sbn.key)
                     val stillReferenced = activeDynamicIslands.values.any { it == dynamicIslandId }
                     if (!stillReferenced) {
+                        messageHistoryByIslandId.remove(dynamicIslandId)
                         IslandProbe.cancelTrack(dynamicIslandId)
                         ShizukuEngine.clearPostedActiveId(dynamicIslandId)
                         try {
@@ -575,7 +634,7 @@ class DynamicNotificationService : NotificationListenerService() {
                         } catch (_: Exception) {}
                     }
                 }
-                idleIslandManager.onEventCountChanged(activeDynamicIslands.size)
+                idleIslandManager.onEventCountChanged(expandingNotificationKeys.size)
             }
             activeDismissJobs[sbn.key] = dismissJob
         }
@@ -588,6 +647,36 @@ class DynamicNotificationService : NotificationListenerService() {
         return !interactive ||
             IdleIslandManager.isPhoneLocked ||
             FocusProtocolHelper.isKeyguardLocked(this)
+    }
+
+    private fun shouldSuppressFloatForDndOrLandscape(): Boolean {
+        val isLandscape = resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+        if (isLandscape) return true
+        val nm = getSystemService(NOTIFICATION_SERVICE) as? android.app.NotificationManager
+        val filter = nm?.currentInterruptionFilter ?: android.app.NotificationManager.INTERRUPTION_FILTER_ALL
+        return filter != android.app.NotificationManager.INTERRUPTION_FILTER_ALL &&
+            filter != android.app.NotificationManager.INTERRUPTION_FILTER_UNKNOWN
+    }
+
+    private fun computeSafeIslandId(seed: String): Int {
+        val positive = (seed.hashCode() and 0x7FFFFFFF)
+        return 20000 + (positive % 900000)
+    }
+
+    private fun pruneStaleCaches(now: Long) {
+        if (lastPostedTimestamp.size > 150) {
+            lastPostedTimestamp.entries.removeIf { now - it.value > 120_000L }
+        }
+        if (lastSenderTimestamp.size > 150) {
+            val expired = lastSenderTimestamp.entries.filter { now - it.value > 300_000L }.map { it.key }
+            expired.forEach {
+                lastSenderTimestamp.remove(it)
+                lastContentPerSender.remove(it)
+            }
+        }
+        if (intentionallyRemovedKeys.size > 100) {
+            intentionallyRemovedKeys.entries.removeIf { now - it.value > 60_000L && !activeDynamicIslands.containsKey(it.key) }
+        }
     }
 
     private fun cancelOriginalAndEmptyGroupSummary(sbn: StatusBarNotification, forceCancel: Boolean = false) {
@@ -736,12 +825,14 @@ class DynamicNotificationService : NotificationListenerService() {
 
     override fun onDestroy() {
         super.onDestroy()
+        mediaIslandManager.stopListening()
         vpnIslandManager.stopListening()
         chargingIslandManager.stopListening()
         ringerIslandManager.stopListening()
         bluetoothIslandManager.stopListening()
         try { unregisterReceiver(screenReceiver) } catch (_: Exception) {}
         try { unregisterReceiver(islandClickReceiver) } catch (_: Exception) {}
+        serviceScope.cancel()
     }
 
     companion object {

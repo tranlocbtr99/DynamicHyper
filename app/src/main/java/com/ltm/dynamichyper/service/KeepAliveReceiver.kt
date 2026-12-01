@@ -24,13 +24,20 @@ class KeepAliveReceiver : BroadcastReceiver() {
         val action = intent?.action ?: return
         Log.d(TAG, "KeepAliveReceiver triggered: $action")
 
-        val prefs = PreferencesManager(context)
-        CoroutineScope(Dispatchers.Main).launch {
-            val isIdle = prefs.isIdleIslandEnabled.first()
-            val width = prefs.idleIslandWidth.first()
+        val pendingResult = goAsync()
+        val prefs = PreferencesManager(context.applicationContext)
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                val isIdle = prefs.isIdleIslandEnabled.first()
+                val width = prefs.idleIslandWidth.first()
+                val style = prefs.idleIslandStyle.first()
 
-            if (isIdle) {
-                IdleIslandManager.showIdleIsland(context, width)
+                if (isIdle) {
+                    IdleIslandManager.showIdleIsland(context.applicationContext, width, style)
+                }
+            } catch (_: Throwable) {
+            } finally {
+                pendingResult.finish()
             }
         }
 

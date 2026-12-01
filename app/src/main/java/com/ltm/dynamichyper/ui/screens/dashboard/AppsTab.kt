@@ -365,23 +365,25 @@ internal fun AppsTabScreen(
                         },
                         onToggleFloatingNotification = {
                             val willDisable = !isFloatingDisabled
-                            val success = PermissionHelper.setMiuiFloatingNotificationEnabled(app.packageName, !willDisable)
                             scope.launch {
-                                prefs.setAppFloatingDisabled(app.packageName, willDisable)
-                            }
-                            if (success) {
-                                Toast.makeText(
-                                    context,
-                                    "Đã ${if (willDisable) "tắt" else "bật lại"} thông báo nổi của ${app.name} qua Shizuku",
-                                    Toast.LENGTH_SHORT
-                                ).show()
-                            } else {
-                                PermissionHelper.openAppNotificationSettings(context, app.packageName)
-                                Toast.makeText(
-                                    context,
-                                    "Đã mở cài đặt: Vui lòng tắt mục 'Thông báo nổi' cho ${app.name}",
-                                    Toast.LENGTH_LONG
-                                ).show()
+                                val success = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                    PermissionHelper.setMiuiFloatingNotificationEnabled(app.packageName, !willDisable)
+                                }
+                                if (success) {
+                                    prefs.setAppFloatingDisabled(app.packageName, willDisable)
+                                    Toast.makeText(
+                                        context,
+                                        "Đã ${if (willDisable) "tắt" else "bật lại"} thông báo nổi của ${app.name} qua Shizuku",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                } else {
+                                    PermissionHelper.openAppNotificationSettings(context, app.packageName)
+                                    Toast.makeText(
+                                        context,
+                                        "Đã mở cài đặt: Vui lòng ${if (willDisable) "tắt" else "bật"} mục 'Thông báo nổi' cho ${app.name}",
+                                        Toast.LENGTH_LONG
+                                    ).show()
+                                }
                             }
                         }
                     )

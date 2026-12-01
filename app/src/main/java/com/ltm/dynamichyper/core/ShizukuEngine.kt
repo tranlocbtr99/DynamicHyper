@@ -149,25 +149,31 @@ object ShizukuEngine {
                 )
             }
             method.isAccessible = true
-            val process = method.invoke(null, arrayOf("sh", "-c", command), null, null) as Process
+            // Gộp stderr vào stdout (2>&1) và áp timeout 8s để tuyệt đối không bị deadlock pipe hay treo vô hạn
+            val process = method.invoke(null, arrayOf("sh", "-c", "$command 2>&1"), null, null) as Process
             val output = StringBuilder()
-            process.inputStream.bufferedReader().use { reader ->
-                var line: String?
-                while (reader.readLine().also { line = it } != null) {
-                    output.append(line).append("\n")
-                }
+            val readerThread = Thread {
+                try {
+                    process.inputStream.bufferedReader().use { reader ->
+                        var line: String?
+                        while (reader.readLine().also { line = it } != null) {
+                            output.append(line).append("\n")
+                        }
+                    }
+                } catch (_: Throwable) {}
             }
-            val errOutput = StringBuilder()
-            process.errorStream.bufferedReader().use { reader ->
-                var line: String?
-                while (reader.readLine().also { line = it } != null) {
-                    errOutput.append(line).append("\n")
-                }
+            readerThread.start()
+            val finished = process.waitFor(8, java.util.concurrent.TimeUnit.SECONDS)
+            if (!finished) {
+                process.destroyForcibly()
+                readerThread.join(500)
+                Log.w(TAG, "Shell command timed out (8s): $command")
+                return Pair(-1, "Command timed out")
             }
-            val exitCode = process.waitFor()
+            readerThread.join(1000)
+            val exitCode = process.exitValue()
             process.destroy()
-            val combinedOut = if (output.isNotEmpty()) output.toString().trim() else errOutput.toString().trim()
-            Pair(exitCode, combinedOut)
+            Pair(exitCode, output.toString().trim())
         } catch (e: Throwable) {
             val rootCause = (e as? java.lang.reflect.InvocationTargetException)?.targetException ?: e
             Log.e(TAG, "Failed to exec: $command", rootCause)
@@ -386,13 +392,24 @@ object ShizukuEngine {
      * - Khi người dùng đã tắt Tùy chọn nhà phát triển (`!hasShizukuPermission()`): Bắn trực tiếp 0ms,
      *   dựa trên chính sách khóa bền vững đã ghi xuống `/data/system/` từ trước.
      */
-    suspend fun postNotificationSafely(context: Context, id: Int, notification: Notification) {
+    suspend fun postNotificationSafely(
+        context: Context,
+        id: Int,
+        notification: Notification,
+        skipProbe: Boolean = false
+    ) {
         val isOnlyAlertOnce = (notification.flags and Notification.FLAG_ONLY_ALERT_ONCE) != 0
         val alreadyActive = postedActiveIds.contains(id)
 
         if (alreadyActive && isOnlyAlertOnce && XmsfNetworkHelper.isBlockedInCurrentSession) {
-            NotificationManagerCompat.from(context).notify(id, notification)
-            IslandProbe.track(context, id, "in-place update (0ms, XMSF đã khóa)")
+            try {
+                NotificationManagerCompat.from(context).notify(id, notification)
+                if (!skipProbe) {
+                    IslandProbe.track(context, id, "in-place update (0ms, XMSF đã khóa)")
+                }
+            } catch (se: SecurityException) {
+                Log.w(TAG, "Thiếu quyền POST_NOTIFICATIONS khi bắn id=$id: ${se.message}")
+            }
             return
         }
 
@@ -414,8 +431,13 @@ object ShizukuEngine {
                 } else if (hasXmsf) {
                     AppLogger.w(TAG, "Khóa mạng XMSF thất bại (id=$id): đảo có thể bị XMSF xóa")
                 }
-                NotificationManagerCompat.from(context).notify(id, notification)
-                postedActiveIds.add(id)
+                try {
+                    NotificationManagerCompat.from(context).notify(id, notification)
+                    postedActiveIds.add(id)
+                } catch (se: SecurityException) {
+                    Log.w(TAG, "Thiếu quyền POST_NOTIFICATIONS (id=$id): ${se.message}")
+                    return
+                }
                 Log.d(TAG, "✓ Đã bắn Focus Notification thành công (id=$id, keepBlocked=true)")
                 path = when {
                     !hasXmsf -> "direct (máy không có XMSF)"
@@ -423,8 +445,13 @@ object ShizukuEngine {
                     else -> "cách ly XMSF FAILED"
                 }
             } else {
-                NotificationManagerCompat.from(context).notify(id, notification)
-                postedActiveIds.add(id)
+                try {
+                    NotificationManagerCompat.from(context).notify(id, notification)
+                    postedActiveIds.add(id)
+                } catch (se: SecurityException) {
+                    Log.w(TAG, "Thiếu quyền POST_NOTIFICATIONS (id=$id): ${se.message}")
+                    return
+                }
                 val sameBoot = isIsolatedInCurrentBoot(context)
                 val everActivated = isOneTimeOptimizationActive(context)
                 Log.d(TAG, "✓ Đã bắn Focus Notification ở chế độ độc lập (id=$id, sameBoot=$sameBoot, ever=$everActivated)")
@@ -436,6 +463,8 @@ object ShizukuEngine {
                 }
             }
         }
-        IslandProbe.track(context, id, path)
+        if (!skipProbe) {
+            IslandProbe.track(context, id, path)
+        }
     }
 }

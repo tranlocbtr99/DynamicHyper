@@ -212,27 +212,31 @@ class CallIslandManager(
             isCallActive = true
             currentCallKey = key
 
+            val isOngoingCall = (answerAction == null && declineAction != null)
+            val effectiveStatus = if (isOngoingCall) "Đang đàm thoại" else callStatus
+            val shortCaller = if (callerName.length <= 8) callerName else callerName.take(7) + "…"
+
             val root = JSONObject()
             val paramV2 = JSONObject()
             paramV2.put("protocol", FocusProtocolHelper.getFocusProtocolVersion(context))
             paramV2.put("business", "taxi")
             paramV2.put("updatable", true)
-            paramV2.put("ticker", "$callerName đang gọi...")
-            paramV2.put("timeout", 1440)
-            paramV2.put("enableFloat", true)
-            paramV2.put("isShowNotification", true)
-            paramV2.put("islandFirstFloat", true)
+            paramV2.put("ticker", "$callerName • $effectiveStatus")
+            paramV2.put("timeout", 60000)
+            paramV2.put("enableFloat", !isOngoingCall)
+            paramV2.put("isShowNotification", false)
+            paramV2.put("islandFirstFloat", !isOngoingCall)
             paramV2.put("reopen", true)
 
             val paramIsland = JSONObject()
-            paramIsland.put("islandProperty", 2)
+            paramIsland.put("islandProperty", if (FocusProtocolHelper.isKeyguardLocked(context)) 0 else 1)
             paramIsland.put("islandPriority", 10) // Ưu tiên tuyệt đối cao nhất
             paramIsland.put("islandTimeout", 45) // 45 giây chuông
             paramIsland.put("islandOrder", true)
             paramIsland.put("dismissIsland", false)
-            paramIsland.put("maxSize", true)
+            paramIsland.put("maxSize", false)
             paramIsland.put("needCloseAnimation", true)
-            paramIsland.put("expandedTime", 30000) // Bung to 30 giây trong khi có chuông
+            paramIsland.put("expandedTime", if (isOngoingCall) 0 else 30) // Đơn vị giây
             paramIsland.put("highlightColor", "#30D158") // Viền phát quang Neon Green cuộc gọi
 
             // bigIslandArea: Left (Avatar người gọi)
@@ -243,9 +247,14 @@ class CallIslandManager(
             leftPic.put("type", 1)
             leftPic.put("pic", "miui.focus.pic_$PIC_CALL_AVATAR")
             leftInfo.put("picInfo", leftPic)
+            leftInfo.put("textInfo", JSONObject().apply {
+                put("title", "")
+                put("content", "")
+                put("showHighlightColor", false)
+            })
             bigIslandArea.put("imageTextInfoLeft", leftInfo)
 
-            // bigIslandArea: Right (Tên người gọi & Trạng thái cuộc gọi)
+            // bigIslandArea: Right (Tên rút gọn <= 8 ký tự để không kéo dài viên thuốc)
             val rightInfo = JSONObject()
             rightInfo.put("type", 1)
             val rightPic = JSONObject()
@@ -253,8 +262,8 @@ class CallIslandManager(
             rightPic.put("pic", "miui.focus.pic_$PIC_CALL_ICON")
             rightInfo.put("picInfo", rightPic)
             val rightText = JSONObject()
-            rightText.put("title", callerName)
-            rightText.put("content", callStatus)
+            rightText.put("title", shortCaller)
+            rightText.put("content", "")
             rightText.put("showHighlightColor", true)
             rightInfo.put("textInfo", rightText)
             bigIslandArea.put("imageTextInfoRight", rightInfo)
@@ -278,22 +287,23 @@ class CallIslandManager(
                     put("pic", "miui.focus.pic_$PIC_CALL_AVATAR")
                 })
                 put("title", callerName)
-                put("content", callStatus)
+                put("content", effectiveStatus)
             }
             paramV2.put("baseInfo", baseInfo)
 
             val iconTextInfo = JSONObject()
             iconTextInfo.put("title", callerName)
-            iconTextInfo.put("content", callStatus)
+            iconTextInfo.put("content", effectiveStatus)
             paramV2.put("iconTextInfo", iconTextInfo)
 
             val textButtons = org.json.JSONArray()
             val actionsMap = mutableMapOf<String, Any>()
             if (declineAction != null) {
+                val declineLabel = if (isOngoingCall) "Ngắt máy" else "Từ chối"
                 actionsMap["miui.focus.action_decline"] = declineAction
                 textButtons.put(JSONObject().apply {
                     put("type", 1)
-                    put("actionTitle", "Từ chối")
+                    put("actionTitle", declineLabel)
                     put("action", "miui.focus.action_decline")
                     put("actionIntent", "miui.focus.action_decline")
                     put("actionIntentType", 1)
@@ -316,7 +326,7 @@ class CallIslandManager(
             }
 
             root.put("param_v2", paramV2)
-            root.put("isShowNotification", true)
+            root.put("isShowNotification", false)
 
             val circularAvatar = createCircularBitmap(avatar ?: createDefaultCallAvatar(callerName))
             val callIcon = createCallGlowingIcon()
@@ -359,8 +369,8 @@ class CallIslandManager(
             val notification = FocusProtocolHelper.buildFocusNotification(
                 context = context,
                 title = callerName,
-                content = callStatus,
-                smallIconRes = R.drawable.ic_launcher_foreground,
+                content = effectiveStatus,
+                smallIconRes = R.drawable.ic_stat_dynamic_hyper,
                 jsonParam = root.toString(),
                 pics = pics,
                 isOngoing = true,

@@ -26,8 +26,28 @@ object ScreenRecordingIslandManager {
                 sbn.isOngoing
     }
 
-    fun showRecordingIsland(context: Context) {
+    fun showRecordingIsland(context: Context, sbn: StatusBarNotification? = null) {
         try {
+            val actionsMap = mutableMapOf<String, Any>()
+            val stopAction = sbn?.notification?.actions?.firstOrNull { act ->
+                val t = act.title?.toString()?.lowercase() ?: ""
+                t.contains("dừng") || t.contains("stop") || t.contains("tắt")
+            } ?: sbn?.notification?.actions?.firstOrNull()
+
+            val textButtonsJson = if (stopAction?.actionIntent != null) {
+                actionsMap["miui.focus.action_stop_rec"] = stopAction
+                """
+                ,"textButton": [{
+                  "type": 1,
+                  "actionTitle": "Dừng quay",
+                  "action": "miui.focus.action_stop_rec",
+                  "actionIntent": "miui.focus.action_stop_rec",
+                  "actionIntentType": 1,
+                  "actionTitleColor": "#FF453A"
+                }]
+                """.trimIndent()
+            } else ""
+
             val jsonParam = """
             {
               "param_v2": {
@@ -35,14 +55,14 @@ object ScreenRecordingIslandManager {
                 "business": "taxi",
                 "updatable": true,
                 "ticker": "Đang quay màn hình",
-                "timeout": 1440,
-                "enableFloat": true,
+                "timeout": 86400000,
+                "enableFloat": false,
                 "isShowNotification": false,
-                "islandFirstFloat": true,
+                "islandFirstFloat": false,
                 "reopen": true,
                 "param_island": {
                   "islandProperty": 1,
-                  "islandPriority": 3,
+                  "islandPriority": 4,
                   "islandTimeout": 86400,
                   "islandOrder": false,
                   "dismissIsland": false,
@@ -57,8 +77,20 @@ object ScreenRecordingIslandManager {
                         "pic": "miui.focus.pic_$PIC_RED_DOT"
                       },
                       "textInfo": {
-                        "title": "Quay màn hình",
-                        "content": "Đang ghi hình...",
+                        "title": "",
+                        "content": "",
+                        "showHighlightColor": false
+                      }
+                    },
+                    "imageTextInfoRight": {
+                      "type": 1,
+                      "picInfo": {
+                        "type": 1,
+                        "pic": "miui.focus.pic_hidden_pixel"
+                      },
+                      "textInfo": {
+                        "title": "REC",
+                        "content": "",
                         "showHighlightColor": true
                       }
                     }
@@ -77,12 +109,13 @@ object ScreenRecordingIslandManager {
                     "pic": "miui.focus.pic_$PIC_RED_DOT"
                   },
                   "title": "Đang quay màn hình",
-                  "content": "Nhấn để dừng hoặc xem chi tiết"
+                  "content": "Chạm để dừng hoặc xem trình quay"
                 },
                 "iconTextInfo": {
                   "title": "Đang quay màn hình",
-                  "content": "Nhấn để dừng hoặc xem chi tiết"
+                  "content": "Chạm để dừng hoặc xem trình quay"
                 }
+                $textButtonsJson
               },
               "isShowNotification": false
             }
@@ -96,16 +129,21 @@ object ScreenRecordingIslandManager {
                 canvas.drawCircle(48f, 48f, 40f, paint)
             }
 
-            val pics = mapOf(PIC_RED_DOT to redDotBmp)
+            val pics = mapOf(
+                PIC_RED_DOT to redDotBmp,
+                "hidden_pixel" to FocusProtocolHelper.HIDDEN_PIXEL_BITMAP
+            )
 
             val notification = FocusProtocolHelper.buildFocusNotification(
                 context = context,
                 title = "Đang quay màn hình",
-                content = "Nhấn để dừng hoặc xem chi tiết",
-                smallIconRes = R.drawable.ic_launcher_foreground,
+                content = "Chạm để dừng hoặc xem trình quay",
+                smallIconRes = R.drawable.ic_stat_dynamic_hyper,
                 jsonParam = jsonParam,
                 pics = pics,
                 isOngoing = true,
+                contentIntent = sbn?.notification?.contentIntent,
+                actionsMap = actionsMap,
                 largeIcon = redDotBmp,
                 notificationId = RECORDING_NOTIFICATION_ID
             )
@@ -118,6 +156,8 @@ object ScreenRecordingIslandManager {
     }
 
     fun hideRecordingIsland(context: Context) {
+        com.ltm.dynamichyper.core.IslandProbe.cancelTrack(RECORDING_NOTIFICATION_ID)
+        com.ltm.dynamichyper.core.ShizukuEngine.clearPostedActiveId(RECORDING_NOTIFICATION_ID)
         try {
             NotificationManagerCompat.from(context).cancel(RECORDING_NOTIFICATION_ID)
         } catch (e: Exception) {

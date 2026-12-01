@@ -163,16 +163,43 @@ object IslandProbe {
                     TAG,
                     "[$label] id=$id sau $secs: $statusDesc • đường gửi: $path. ${suspectedCause(path)}"
                 )
-                // Tự động khóa lại XMSF và khôi phục Đảo Chờ ngay nếu phát hiện XMSF vừa lọt lưới xóa đảo
-                if (ShizukuEngine.hasShizukuPermission() && RomDiagnostics.isXmsfInstalled(context)) {
-                    AppLogger.i(TAG, "Phát hiện Đảo bị xóa -> Tự động tái khóa cứng & force-stop XMSF ngay lập tức...")
-                    ShizukuEngine.applyXmsfBypass(context)
-                }
-                if (id == IdleIslandManager.IDLE_ISLAND_ID && !IdleIslandManager.shouldSuppressIdle()) {
-                    IdleIslandManager.reassertStatic(force = true, delayMs = 300L)
+                // Tự động khóa lại XMSF và khôi phục Đảo Chờ có circuit-breaker (tối đa 3 lần/2 phút, cooldown 15s)
+                if (canRunAutoHeal()) {
+                    if (ShizukuEngine.hasShizukuPermission() && RomDiagnostics.isXmsfInstalled(context)) {
+                        AppLogger.i(TAG, "Phát hiện Đảo bị xóa -> Tự động tái khóa cứng & force-stop XMSF ngay lập tức...")
+                        ShizukuEngine.applyXmsfBypass(context)
+                    }
+                    if (id == IdleIslandManager.IDLE_ISLAND_ID && !IdleIslandManager.shouldSuppressIdle()) {
+                        IdleIslandManager.reassertStatic(force = true, delayMs = 300L)
+                    }
+                } else {
+                    AppLogger.d(TAG, "Bỏ qua auto-heal cho id=$id do đang trong thời gian chờ chống lặp (circuit-breaker)")
                 }
             }
         }
+    }
+
+    @Volatile
+    private var lastAutoHealMs: Long = 0L
+    @Volatile
+    private var autoHealCountInWindow: Int = 0
+    @Volatile
+    private var autoHealWindowStartMs: Long = 0L
+    private const val AUTO_HEAL_COOLDOWN_MS = 15_000L
+    private const val AUTO_HEAL_WINDOW_MS = 120_000L
+    private const val AUTO_HEAL_MAX_IN_WINDOW = 3
+
+    private fun canRunAutoHeal(): Boolean {
+        val now = System.currentTimeMillis()
+        if (now - autoHealWindowStartMs > AUTO_HEAL_WINDOW_MS) {
+            autoHealWindowStartMs = now
+            autoHealCountInWindow = 0
+        }
+        if (autoHealCountInWindow >= AUTO_HEAL_MAX_IN_WINDOW) return false
+        if (now - lastAutoHealMs < AUTO_HEAL_COOLDOWN_MS) return false
+        lastAutoHealMs = now
+        autoHealCountInWindow++
+        return true
     }
 
     private fun suspectedCause(path: String): String = when {

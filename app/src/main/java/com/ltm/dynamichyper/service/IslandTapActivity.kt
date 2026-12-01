@@ -27,6 +27,7 @@ class IslandTapActivity : Activity() {
             intent.getParcelableExtra(EXTRA_ORIGINAL_INTENT)
         }
 
+        var opened = false
         try {
             if (originalIntent != null) {
                 if (Build.VERSION.SDK_INT >= 34) {
@@ -39,10 +40,14 @@ class IslandTapActivity : Activity() {
                 } else {
                     originalIntent.send()
                 }
+                opened = true
             }
         } catch (e: Throwable) {
             Log.w("IslandTapActivity", "Không thể mở PendingIntent gốc: ${e.message}")
-            // Fallback: Mở ứng dụng theo packageName nếu PendingIntent đã bị hủy
+        }
+
+        if (!opened) {
+            // Fallback: Mở ứng dụng theo packageName nếu PendingIntent rỗng hoặc đã bị hủy
             val targetPkg = intent.getStringExtra(EXTRA_TARGET_PKG)
             if (!targetPkg.isNullOrBlank()) {
                 try {

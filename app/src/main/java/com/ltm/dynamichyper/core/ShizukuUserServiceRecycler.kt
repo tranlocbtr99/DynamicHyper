@@ -83,9 +83,13 @@ object ShizukuUserServiceRecycler {
                             }
                             cachedService = privileged
                             serviceConnection = this
-                            continuation.resume(privileged)
+                            if (continuation.isActive) {
+                                continuation.resume(privileged)
+                            }
                         } else {
-                            continuation.resumeWithException(Exception("Shizuku UserService returned null binder"))
+                            if (continuation.isActive) {
+                                continuation.resumeWithException(Exception("Shizuku UserService returned null binder"))
+                            }
                         }
                     }
 

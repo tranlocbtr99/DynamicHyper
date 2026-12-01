@@ -89,12 +89,16 @@ object XmsfNetworkHelper {
             }
             if (userServiceResult == true) return true
 
-            // 3. Fallback sang lệnh Shell
-            val rule = if (enabled) "allow" else "false"
-            val (c1, _) = ShizukuEngine.execCommand("cmd connectivity set-chain3-enabled true")
+            // 3. Fallback sang lệnh Shell (Android ConnectivityManager nhận "true"/"false")
+            val rule = if (enabled) "true" else "false"
+            if (!enabled) {
+                ShizukuEngine.execCommand("cmd connectivity set-chain3-enabled true")
+            }
             val (c2, _) = ShizukuEngine.execCommand("cmd connectivity set-package-networking-enabled $rule $XMSF_PACKAGE")
-            val ok = c1 == 0 || c2 == 0
-            if (ok && !enabled) isBlockedInCurrentSession = true
+            val ok = c2 == 0
+            if (ok) {
+                isBlockedInCurrentSession = !enabled
+            }
             return ok
 
         } catch (e: Throwable) {

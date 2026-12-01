@@ -57,23 +57,36 @@ object DebuggingIslandManager {
             leftPic.put("pic", "miui.focus.pic_$PIC_DEBUG_ICON")
             leftInfo.put("picInfo", leftPic)
             val leftText = JSONObject()
-            leftText.put("title", title)
-            leftText.put("content", content)
+            leftText.put("title", "")
+            leftText.put("content", "")
             leftText.put("showHighlightColor", false)
             leftInfo.put("textInfo", leftText)
             bigIslandArea.put("imageTextInfoLeft", leftInfo)
+
+            val rightInfo = JSONObject()
+            rightInfo.put("type", 1)
+            rightInfo.put("picInfo", JSONObject().apply {
+                put("type", 1)
+                put("pic", "miui.focus.pic_hidden_pixel")
+            })
+            rightInfo.put("textInfo", JSONObject().apply {
+                put("title", if (isWireless) "ADB" else "USB")
+                put("content", "")
+                put("showHighlightColor", true)
+            })
+            bigIslandArea.put("imageTextInfoRight", rightInfo)
             paramIsland.put("bigIslandArea", bigIslandArea)
 
             val smallIslandArea = JSONObject()
             val smallPic = JSONObject()
             smallPic.put("type", 1)
             smallPic.put("pic", "miui.focus.pic_$PIC_DEBUG_ICON")
-            smallIslandArea.put("smallPictureInfo", smallPic)
+            smallIslandArea.put("picInfo", smallPic)
             paramIsland.put("smallIslandArea", smallIslandArea)
 
             paramV2.put("param_island", paramIsland)
             root.put("param_v2", paramV2)
-            root.put("isShowNotification", true)
+            root.put("isShowNotification", false)
 
             val debugBmp = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888).apply {
                 val canvas = Canvas(this)
@@ -89,13 +102,16 @@ object DebuggingIslandManager {
                 canvas.drawText("⚡", 48f, 62f, textPaint)
             }
 
-            val pics = mapOf(PIC_DEBUG_ICON to debugBmp)
+            val pics = mapOf(
+                PIC_DEBUG_ICON to debugBmp,
+                "hidden_pixel" to FocusProtocolHelper.HIDDEN_PIXEL_BITMAP
+            )
 
             val notification = FocusProtocolHelper.buildFocusNotification(
                 context = context,
                 title = title,
                 content = content,
-                smallIconRes = R.drawable.ic_launcher_foreground,
+                smallIconRes = R.drawable.ic_stat_dynamic_hyper,
                 jsonParam = root.toString(),
                 pics = pics,
                 isOngoing = true,

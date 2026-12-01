@@ -58,11 +58,16 @@ class InlineReplyActivity : ComponentActivity() {
         }
         val resultKey = intent?.getStringExtra("result_key")
         val senderTitle = intent?.getStringExtra("sender_title") ?: "Tin nhắn"
+        val originalText = intent?.getStringExtra("original_text")?.trim().orEmpty()
+        val sbnKey = intent?.getStringExtra("sbn_key")
+        val islandId = intent?.getIntExtra("island_id", -1) ?: -1
 
         if (pendingIntent == null || resultKey.isNullOrBlank()) {
             finish()
             return
         }
+
+        val quickChips = listOf("Ok 👍", "Đang bận", "Đợi chút nhé")
 
         setContent {
             var messageText by remember { mutableStateOf("") }
@@ -144,7 +149,49 @@ class InlineReplyActivity : ComponentActivity() {
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(12.dp))
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        if (originalText.isNotBlank()) {
+                            Text(
+                                text = originalText,
+                                color = Color.White.copy(alpha = 0.72f),
+                                fontSize = 13.sp,
+                                maxLines = 2,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(Color.White.copy(alpha = 0.06f))
+                                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                            )
+                            Spacer(modifier = Modifier.height(10.dp))
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            quickChips.forEach { chip ->
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(Color.White.copy(alpha = 0.1f))
+                                        .border(0.5.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(14.dp))
+                                        .clickable {
+                                            sendReply(pendingIntent, resultKey, chip, sbnKey, islandId)
+                                        }
+                                        .padding(horizontal = 11.dp, vertical = 6.dp)
+                                ) {
+                                    Text(
+                                        text = chip,
+                                        color = Color.White.copy(alpha = 0.9f),
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                }
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(10.dp))
 
                         Row(
                             modifier = Modifier
@@ -171,7 +218,7 @@ class InlineReplyActivity : ComponentActivity() {
                                 maxLines = 4,
                                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                                 keyboardActions = KeyboardActions(onSend = {
-                                    sendReply(pendingIntent, resultKey, messageText)
+                                    sendReply(pendingIntent, resultKey, messageText, sbnKey, islandId)
                                 }),
                                 decorationBox = { innerTextField ->
                                     if (messageText.isEmpty()) {
@@ -195,7 +242,7 @@ class InlineReplyActivity : ComponentActivity() {
                                         if (messageText.isNotBlank()) AppleBlue else Color.White.copy(alpha = 0.1f)
                                     )
                                     .clickable(enabled = messageText.isNotBlank()) {
-                                        sendReply(pendingIntent, resultKey, messageText)
+                                        sendReply(pendingIntent, resultKey, messageText, sbnKey, islandId)
                                     },
                                 contentAlignment = Alignment.Center
                             ) {
@@ -213,7 +260,13 @@ class InlineReplyActivity : ComponentActivity() {
         }
     }
 
-    private fun sendReply(pendingIntent: PendingIntent, resultKey: String, message: String) {
+    private fun sendReply(
+        pendingIntent: PendingIntent,
+        resultKey: String,
+        message: String,
+        sbnKey: String?,
+        islandId: Int
+    ) {
         if (message.isBlank()) return
         try {
             val replyIntent = Intent()
@@ -222,6 +275,15 @@ class InlineReplyActivity : ComponentActivity() {
             RemoteInput.addResultsToIntent(arrayOf(remoteInput), replyIntent, bundle)
             pendingIntent.send(this, 0, replyIntent)
             Toast.makeText(this, "✓ Đã gửi tin nhắn!", Toast.LENGTH_SHORT).show()
+            // Tự động đóng Đảo thông báo và khôi phục Đảo Chờ 24/7 sau khi trả lời thành công
+            if (sbnKey != null || islandId != -1) {
+                sendBroadcast(Intent(com.ltm.dynamichyper.service.IslandTapActivity.ACTION_ISLAND_CLICKED).apply {
+                    setPackage(packageName)
+                    putExtra(com.ltm.dynamichyper.service.IslandTapActivity.EXTRA_SBN_KEY, sbnKey)
+                    putExtra(com.ltm.dynamichyper.service.IslandTapActivity.EXTRA_ISLAND_ID, islandId)
+                    putExtra(com.ltm.dynamichyper.service.IslandTapActivity.EXTRA_IS_MEDIA, false)
+                })
+            }
         } catch (e: Exception) {
             Log.e("InlineReplyActivity", "Gửi phản hồi thất bại", e)
             Toast.makeText(this, "Không thể gửi tin: ${e.message}", Toast.LENGTH_SHORT).show()

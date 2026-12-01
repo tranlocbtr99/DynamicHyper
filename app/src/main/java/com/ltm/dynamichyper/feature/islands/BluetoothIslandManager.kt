@@ -195,8 +195,8 @@ class BluetoothIslandManager(
         }
         val pillLabel = when {
             isDisconnected -> "Đã ngắt"
-            hasBattery -> "🎧 $batteryPercent%"
-            else -> "🎧 Đã nối"
+            hasBattery -> "$batteryPercent%"
+            else -> "Đã nối"
         }
         val highlightColor = when {
             isDisconnected -> "#8E8E93"
@@ -283,14 +283,14 @@ class BluetoothIslandManager(
         val btBmp = createHeadphonesBitmap(isDisconnected, batteryPercent)
         val pics = mapOf(
             PIC_BT_ICON to btBmp,
-            "hidden_pixel" to Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+            "hidden_pixel" to FocusProtocolHelper.HIDDEN_PIXEL_BITMAP
         )
 
         val notif = FocusProtocolHelper.buildFocusNotification(
             context = context,
             title = titleText,
             content = contentText,
-            smallIconRes = R.drawable.ic_launcher_foreground,
+            smallIconRes = R.drawable.ic_stat_dynamic_hyper,
             jsonParam = root.toString(),
             pics = pics,
             isOngoing = false,

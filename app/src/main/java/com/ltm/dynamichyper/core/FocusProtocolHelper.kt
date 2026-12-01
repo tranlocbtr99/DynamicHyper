@@ -17,6 +17,7 @@ import com.google.gson.JsonParser
 import com.ltm.dynamichyper.R
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
 object FocusProtocolHelper {
@@ -29,7 +30,21 @@ object FocusProtocolHelper {
     const val DEFAULT_ISLAND_PROPERTY = 1
     const val TEST_ISLAND_ID = 9998
 
-    fun setupChannel(context: Context) {
+    private val gson = Gson()
+    private val postScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val percentRegex = Regex("(\\d{1,3})%")
+    private val wattRegex = Regex("(\\d+(?:[.,]\\d+)?)\\s*W", RegexOption.IGNORE_CASE)
+    private val tempRegex = Regex("(\\d{1,2})°C")
+
+    @Volatile
+    private var channelCreated = false
+
+    val HIDDEN_PIXEL_BITMAP: Bitmap by lazy {
+        Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+    }
+
+    fun setupChannel(context: Context, force: Boolean = false) {
+        if (channelCreated && !force) return
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         // Xóa kênh cũ để không còn notification nào bị kẹt ở cấu hình sai.
         try {
@@ -47,6 +62,7 @@ object FocusProtocolHelper {
             description = "Notification channel powering Xiaomi HyperOS Focus Islands"
         }
         manager.createNotificationChannel(channel)
+        channelCreated = true
     }
 
     // ================= CỔNG KIỂM TRA CỦA HYPEROS =================
@@ -166,7 +182,7 @@ object FocusProtocolHelper {
         context: Context,
         title: String,
         content: String,
-        smallIconRes: Int,
+        smallIconRes: Int = R.drawable.ic_stat_dynamic_hyper,
         jsonParam: String,
         pics: Map<String, Bitmap> = emptyMap(),
         isOngoing: Boolean = true,
@@ -179,12 +195,14 @@ object FocusProtocolHelper {
         largeIcon: Bitmap? = null,
         keepIslandOnLockscreen: Boolean = false,
         notificationId: Int? = null,
-        forceLockscreenProperty: Boolean? = null
+        forceLockscreenProperty: Boolean? = null,
+        subText: String? = null,
+        inboxLines: List<String> = emptyList()
     ): Notification {
         // Luôn đảm bảo Channel được khởi tạo với IMPORTANCE_HIGH trước khi build
         setupChannel(context)
         // Chẩn đoán cổng Focus Island (ghi log một lần)
-        focusGate(context)
+        if (!gateLogged) focusGate(context)
 
         // Kiểm tra xem thiết bị có đang ở trạng thái China ROM chưa từng kích hoạt Shizuku hay không.
         // Lưu ý: Đảo Chờ (enablePromotedLiveUpdate = false) TUYỆT ĐỐI KHÔNG bật PromotedOngoing hay shortCriticalText
@@ -209,6 +227,18 @@ object FocusProtocolHelper {
             .setSilent(isSilent)
             .setGroup(uniqueGroupKey)
             .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_ALL)
+
+        if (!subText.isNullOrBlank()) {
+            builder.setSubText(subText)
+        }
+        if (inboxLines.size > 1) {
+            val inbox = NotificationCompat.InboxStyle().setBigContentTitle(title)
+            inboxLines.forEach { inbox.addLine(it) }
+            if (!subText.isNullOrBlank()) inbox.setSummaryText(subText)
+            builder.setStyle(inbox)
+        } else if (content.length > 48) {
+            builder.setStyle(NotificationCompat.BigTextStyle().bigText(content))
+        }
 
         if (needsNativeLiveUpdateFallback) {
             val shortCritical = buildShortCriticalText(title, content)
@@ -262,8 +292,12 @@ object FocusProtocolHelper {
         val patchedJson = patchIslandJson(jsonParam, targetIslandProperty, targetProtocol)
 
         val notif = builder.build()
-        if (effectiveOngoing) {
+        // Chỉ gắn FLAG_NO_CLEAR khi thực sự là thông báo persistent (isOngoing = true),
+        // tránh việc China ROM fallback khiến tin nhắn thường không thể vuốt xóa trên Trung tâm thông báo.
+        if (isOngoing) {
             notif.flags = notif.flags or Notification.FLAG_ONGOING_EVENT or Notification.FLAG_NO_CLEAR
+        } else if (effectiveOngoing) {
+            notif.flags = notif.flags or Notification.FLAG_ONGOING_EVENT
         }
         notif.extras.putString("miui.focus.param", patchedJson)
         notif.extras.putString("miui.focus.ticker", title)
@@ -288,7 +322,7 @@ object FocusProtocolHelper {
                 if (paramV2.has("outEffectSrc")) customObj.add("outEffectSrc", paramV2.get("outEffectSrc"))
                 if (paramV2.has("aodTitle")) customObj.add("aodTitle", paramV2.get("aodTitle"))
                 if (paramV2.has("param_island")) customObj.add("param_island", paramV2.get("param_island"))
-                notif.extras.putString("miui.focus.param.custom", Gson().toJson(customObj))
+                notif.extras.putString("miui.focus.param.custom", gson.toJson(customObj))
             } else {
                 notif.extras.putString("miui.focus.param.custom", patchedJson)
             }
@@ -297,23 +331,18 @@ object FocusProtocolHelper {
     }
 
     private fun buildShortCriticalText(title: String, content: String): String {
-        // Trích xuất % pin / tiến trình hoặc thời gian nếu có (chuẩn LiveUpdateTranslator của HyperBridge)
+        // Trích xuất % pin / tiến trình hoặc thời gian nếu có, luôn giới hạn <= 8 ký tự để không kéo dài viên thuốc
         val combined = "$title $content"
-        val percentMatch = Regex("(\\d{1,3})%").find(combined)
-        if (percentMatch != null) return percentMatch.value
-
-        val wattMatch = Regex("(\\d+(?:[.,]\\d+)?)\\s*W", RegexOption.IGNORE_CASE).find(combined)
-        if (wattMatch != null) return wattMatch.value
-
-        val tempMatch = Regex("(\\d{1,2})°C").find(combined)
-        if (tempMatch != null) return tempMatch.value
+        percentRegex.find(combined)?.let { return it.value }
+        wattRegex.find(combined)?.let { return it.value }
+        tempRegex.find(combined)?.let { return it.value }
 
         val cleanTitle = title.trim()
         if (cleanTitle.isNotEmpty()) {
-            return if (cleanTitle.length <= 14) cleanTitle else cleanTitle.take(13) + "…"
+            return if (cleanTitle.length <= 8) cleanTitle else cleanTitle.take(7) + "…"
         }
         val cleanContent = content.trim()
-        return if (cleanContent.length <= 14) cleanContent else cleanContent.take(13) + "…"
+        return if (cleanContent.length <= 8) cleanContent else cleanContent.take(7) + "…"
     }
 
     private fun patchIslandJson(json: String, property: Int, protocol: Int): String {
@@ -325,7 +354,7 @@ object FocusProtocolHelper {
             // Chuẩn hyperisland_kit của HyperBridge: trường "protocol" trong JSON param_v2 luôn là 1
             // để FocusPlugin.createStandardTemplate dựng đầy đủ islandExpandedView khi người dùng chạm vào đảo.
             paramV2.addProperty("protocol", 1)
-            Gson().toJson(root)
+            gson.toJson(root)
         } catch (_: Exception) {
             json
         }
@@ -339,12 +368,13 @@ object FocusProtocolHelper {
         id: Int,
         notification: Notification,
         scope: CoroutineScope? = null,
-        shouldCancel: (() -> Boolean)? = null
+        shouldCancel: (() -> Boolean)? = null,
+        skipProbe: Boolean = false
     ) {
-        val s = scope ?: CoroutineScope(Dispatchers.IO)
+        val s = scope ?: postScope
         s.launch {
             if (shouldCancel?.invoke() == true) return@launch
-            ShizukuEngine.postNotificationSafely(context, id, notification)
+            ShizukuEngine.postNotificationSafely(context, id, notification, skipProbe = skipProbe)
         }
     }
 
@@ -398,9 +428,9 @@ object FocusProtocolHelper {
         rightPic.put("pic", "miui.focus.pic_hidden_pixel")
         rightInfo.put("picInfo", rightPic)
         rightInfo.put("textInfo", org.json.JSONObject().apply {
-            put("title", "⚡ Dynamic Hyper")
-            put("content", "Đảo Động bung to thành công!")
-            put("showHighlightColor", false)
+            put("title", "Test OK")
+            put("content", "")
+            put("showHighlightColor", true)
         })
         bigIslandArea.put("imageTextInfoRight", rightInfo)
         paramIsland.put("bigIslandArea", bigIslandArea)
@@ -409,13 +439,17 @@ object FocusProtocolHelper {
         val smallPic = org.json.JSONObject()
         smallPic.put("type", 1)
         smallPic.put("pic", "miui.focus.pic_test_icon")
-        smallIslandArea.put("smallPictureInfo", smallPic)
+        smallIslandArea.put("picInfo", smallPic)
         paramIsland.put("smallIslandArea", smallIslandArea)
 
         paramV2.put("param_island", paramIsland)
 
         val baseInfo = org.json.JSONObject()
         baseInfo.put("type", 1)
+        baseInfo.put("picInfo", org.json.JSONObject().apply {
+            put("type", 1)
+            put("pic", "miui.focus.pic_test_icon")
+        })
         baseInfo.put("title", "Dynamic Hyper • Test Đảo")
         baseInfo.put("content", "Đảo Động HyperOS đã kích hoạt thành công!")
         paramV2.put("baseInfo", baseInfo)
@@ -426,7 +460,7 @@ object FocusProtocolHelper {
         paramV2.put("iconTextInfo", iconTextInfo)
 
         root.put("param_v2", paramV2)
-        root.put("isShowNotification", true)
+        root.put("isShowNotification", false)
 
         val bmp = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888).apply {
             val canvas = android.graphics.Canvas(this)
@@ -438,14 +472,14 @@ object FocusProtocolHelper {
 
         val pics = mapOf(
             "test_icon" to bmp,
-            "hidden_pixel" to Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+            "hidden_pixel" to HIDDEN_PIXEL_BITMAP
         )
 
         val notification = buildFocusNotification(
             context = context,
             title = "Dynamic Hyper • Test Đảo",
             content = "Đảo Động HyperOS đã kích hoạt thành công!",
-            smallIconRes = R.drawable.ic_launcher_foreground,
+            smallIconRes = R.drawable.ic_stat_dynamic_hyper,
             jsonParam = root.toString(),
             pics = pics,
             isOngoing = false,

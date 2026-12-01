@@ -15,7 +15,8 @@ import kotlinx.coroutines.*
 object ListenerWatchdog {
     private const val TAG = "DynamicHyper:Watchdog"
     private var watchdogJob: Job? = null
-    private const val CHECK_INTERVAL_MS = 15_000L
+    private const val BASE_INTERVAL_MS = 30_000L
+    private const val MAX_INTERVAL_MS = 180_000L
 
     @Volatile
     var isListenerConnected: Boolean = false
@@ -24,10 +25,21 @@ object ListenerWatchdog {
         if (watchdogJob?.isActive == true) return
 
         watchdogJob = scope.launch(Dispatchers.IO) {
-            AppLogger.i(TAG, "Watchdog giám sát dịch vụ thông báo đã khởi chạy (hỗ trợ cả chế độ độc lập không Shizuku)")
+            AppLogger.i(TAG, "Watchdog giám sát dịch vụ thông báo đã khởi chạy (exponential backoff tiết kiệm pin)")
+            var consecutiveFailures = 0
             while (isActive) {
-                delay(CHECK_INTERVAL_MS)
-                checkAndHeal(context)
+                val interval = (BASE_INTERVAL_MS * (1L shl consecutiveFailures.coerceAtMost(3)))
+                    .coerceAtMost(MAX_INTERVAL_MS)
+                delay(interval)
+                if (isListenerConnected) {
+                    consecutiveFailures = 0
+                    continue
+                }
+                val pm = context.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
+                if (pm != null && !pm.isInteractive) continue
+
+                val attempted = checkAndHeal(context, allowComponentToggle = consecutiveFailures == 1)
+                if (attempted) consecutiveFailures++
             }
         }
     }
@@ -37,14 +49,14 @@ object ListenerWatchdog {
         watchdogJob = null
     }
 
-    private fun checkAndHeal(context: Context) {
+    private fun checkAndHeal(context: Context, allowComponentToggle: Boolean): Boolean {
         val isAccessGranted = PermissionHelper.isNotificationAccessGranted(context)
-        if (!isAccessGranted) return
+        if (!isAccessGranted) return false
 
         // Nếu quyền đã bật trong hệ thống nhưng dịch vụ bị mất kết nối (dead binding)
         if (!isListenerConnected) {
             val shizukuAlive = ShizukuEngine.hasShizukuPermission()
-            AppLogger.w(TAG, "Phát hiện dịch vụ DynamicNotificationService bị ngắt ngầm! Đang tự phục hồi (shizuku=$shizukuAlive)...")
+            AppLogger.w(TAG, "Phát hiện dịch vụ DynamicNotificationService bị ngắt ngầm! Đang tự phục hồi (shizuku=$shizukuAlive, toggle=$allowComponentToggle)...")
             val component = ComponentName(context, DynamicNotificationService::class.java)
 
             // 1. Gọi requestRebind chuẩn của Android (hoạt động độc lập KHÔNG cần Shizuku)
@@ -60,23 +72,27 @@ object ListenerWatchdog {
                 ShizukuEngine.execCommand("cmd notification allow_listener $cls")
             }
 
-            // 3. Toggle Component để ép Android framework bind lại service (KHÔNG cần Shizuku)
-            try {
-                val pm = context.packageManager
-                pm.setComponentEnabledSetting(
-                    component,
-                    PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
-                    PackageManager.DONT_KILL_APP
-                )
-                pm.setComponentEnabledSetting(
-                    component,
-                    PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
-                    PackageManager.DONT_KILL_APP
-                )
-                AppLogger.i(TAG, "✓ Đã kích hoạt tái liên kết dịch vụ thành công (chế độ độc lập)!")
-            } catch (e: Throwable) {
-                AppLogger.e(TAG, "Không thể re-enable component: ${e.message}")
+            // 3. Chỉ Toggle Component tối đa 1 lần sau khi requestRebind thất bại để tránh ghi đĩa liên tục
+            if (allowComponentToggle) {
+                try {
+                    val pm = context.packageManager
+                    pm.setComponentEnabledSetting(
+                        component,
+                        PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                        PackageManager.DONT_KILL_APP
+                    )
+                    pm.setComponentEnabledSetting(
+                        component,
+                        PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+                        PackageManager.DONT_KILL_APP
+                    )
+                    AppLogger.i(TAG, "✓ Đã kích hoạt tái liên kết dịch vụ thành công (chế độ độc lập)!")
+                } catch (e: Throwable) {
+                    AppLogger.e(TAG, "Không thể re-enable component: ${e.message}")
+                }
             }
+            return true
         }
+        return false
     }
 }

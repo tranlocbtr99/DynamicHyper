@@ -25,6 +25,23 @@ object IdleIslandRenderer {
     @Volatile
     private var lastTopRamFetchMs: Long = 0L
 
+    @Volatile
+    private var isFetchingTopRam: Boolean = false
+
+    fun renderMinimalSmallIcon(): Bitmap {
+        val bmpSize = 96
+        val bmp = Bitmap.createBitmap(bmpSize, bmpSize, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+        val cx = bmpSize / 2f
+        val cy = bmpSize / 2f
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#CBD5E1") }
+        canvas.drawRoundRect(RectF(cx - 22f, cy - 10f, cx + 22f, cy + 10f), 10f, 10f, paint)
+        canvas.drawCircle(cx + 12f, cy, 4.5f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#38BDF8")
+        })
+        return bmp
+    }
+
     /**
      * Vẽ icon 96x96 cho vùng bên trái Đảo Chờ (smallIslandArea và bigIslandArea.imageTextInfoLeft).
      */
@@ -343,42 +360,49 @@ object IdleIslandRenderer {
         }
 
         val now = System.currentTimeMillis()
-        if (cachedTopRamText != null && now - lastTopRamFetchMs < 25_000L) {
+        if (cachedTopRamText != null && now - lastTopRamFetchMs < 30_000L) {
             return "$baseSummary • $cachedTopRamText"
         }
 
-        if (ShizukuEngine.hasShizukuPermission()) {
-            try {
-                val (code, out) = ShizukuEngine.execCommand("dumpsys meminfo -s | grep -E 'K: ' | head -n 12")
-                if (code == 0 && out.isNotBlank()) {
-                    val pm = context.packageManager
-                    val entries = mutableListOf<String>()
-                    val regex = Regex("([0-9,]+)K:\\s+([a-zA-Z0-9._]+)")
-                    for (line in out.lines()) {
-                        val m = regex.find(line) ?: continue
-                        val kb = m.groupValues[1].replace(",", "").toLongOrNull() ?: continue
-                        val pkg = m.groupValues[2]
-                        if (pkg.startsWith("com.android.systemui") || pkg == "system" || pkg == context.packageName) continue
-                        val label = try {
-                            pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
-                        } catch (_: Exception) {
-                            pkg.substringAfterLast('.')
+        // Chạy dumpsys meminfo hoàn toàn bất đồng bộ trên nền để KHÔNG BAO GIỜ block Main Thread
+        if (ShizukuEngine.hasShizukuPermission() && !isFetchingTopRam && now - lastTopRamFetchMs >= 30_000L) {
+            isFetchingTopRam = true
+            val appCtx = context.applicationContext
+            Thread {
+                try {
+                    val (code, out) = ShizukuEngine.execCommand("dumpsys meminfo -s | grep -E 'K: ' | head -n 12")
+                    if (code == 0 && out.isNotBlank()) {
+                        val pm = appCtx.packageManager
+                        val entries = mutableListOf<String>()
+                        val regex = Regex("([0-9,]+)K:\\s+([a-zA-Z0-9._]+)")
+                        for (line in out.lines()) {
+                            val m = regex.find(line) ?: continue
+                            val kb = m.groupValues[1].replace(",", "").toLongOrNull() ?: continue
+                            val pkg = m.groupValues[2]
+                            if (pkg.startsWith("com.android.systemui") || pkg == "system" || pkg == appCtx.packageName) continue
+                            val label = try {
+                                pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
+                            } catch (_: Exception) {
+                                pkg.substringAfterLast('.')
+                            }
+                            val mb = (kb / 1024f).roundToInt()
+                            if (mb >= 30) {
+                                entries.add("$label ${mb}MB")
+                            }
+                            if (entries.size >= 2) break
                         }
-                        val mb = (kb / 1024f).roundToInt()
-                        if (mb >= 30) {
-                            entries.add("$label ${mb}MB")
+                        if (entries.isNotEmpty()) {
+                            cachedTopRamText = "Top: " + entries.joinToString(", ")
                         }
-                        if (entries.size >= 2) break
                     }
-                    if (entries.isNotEmpty()) {
-                        cachedTopRamText = "Top: " + entries.joinToString(", ")
-                        lastTopRamFetchMs = now
-                        return "$baseSummary • $cachedTopRamText"
-                    }
+                } catch (_: Exception) {
+                } finally {
+                    lastTopRamFetchMs = System.currentTimeMillis()
+                    isFetchingTopRam = false
                 }
-            } catch (_: Exception) {}
+            }.start()
         }
 
-        return "$baseSummary • Bật Shizuku để xem Top app"
+        return cachedTopRamText?.let { "$baseSummary • $it" } ?: baseSummary
     }
 }

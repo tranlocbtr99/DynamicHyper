@@ -17,9 +17,11 @@ import com.ltm.dynamichyper.service.DynamicNotificationService
 object PermissionHelper {
 
     fun isNotificationAccessGranted(context: Context): Boolean {
-        val flat = Settings.Secure.getString(context.contentResolver, "enabled_notification_listeners")
-        val cn = ComponentName(context, DynamicNotificationService::class.java)
-        return flat != null && flat.contains(cn.flattenToString())
+        val flat = Settings.Secure.getString(context.contentResolver, "enabled_notification_listeners") ?: return false
+        val target = ComponentName(context, DynamicNotificationService::class.java)
+        return flat.split(":").any { entry ->
+            ComponentName.unflattenFromString(entry.trim()) == target
+        }
     }
 
     fun isBatteryOptimizationIgnored(context: Context): Boolean {

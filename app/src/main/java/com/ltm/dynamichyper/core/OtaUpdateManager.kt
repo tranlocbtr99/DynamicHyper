@@ -165,10 +165,16 @@ object OtaUpdateManager {
             if (l < c) return false
         }
 
-        // Nếu phần số bằng nhau (ví dụ 1.5.4 và 1.5.4-beta), so sánh hậu tố
-        val curBetaNum = current.substringAfter("beta", "").filter { it.isDigit() }.toIntOrNull() ?: 0
-        val latBetaNum = latest.substringAfter("beta", "").filter { it.isDigit() }.toIntOrNull() ?: 0
-        if (latBetaNum > curBetaNum) return true
+        // Nếu phần số bằng nhau (ví dụ 2.6.0 và 2.6.0-beta1): bản chính thức LUÔN mới hơn bản beta!
+        val curIsBeta = current.contains("beta", ignoreCase = true)
+        val latIsBeta = latest.contains("beta", ignoreCase = true)
+        if (curIsBeta && !latIsBeta) return true
+        if (!curIsBeta && latIsBeta) return false
+        if (curIsBeta && latIsBeta) {
+            val curBetaNum = current.substringAfter("beta", "").filter { it.isDigit() }.toIntOrNull() ?: 0
+            val latBetaNum = latest.substringAfter("beta", "").filter { it.isDigit() }.toIntOrNull() ?: 0
+            return latBetaNum > curBetaNum
+        }
 
         return false
     }
@@ -318,9 +324,22 @@ object OtaUpdateManager {
                     return@launch
                 }
 
-                // Tiến hành cài đặt
+                // Tiến hành cài đặt: ưu tiên Shizuku trên Dispatchers.IO (streaming -S <size> tránh lỗi quyền /Android/data và tránh ANR)
+                if (ShizukuEngine.isShizukuAvailable() && ShizukuEngine.hasShizukuPermission()) {
+                    val size = apkFile.length()
+                    val (exitCode, output) = ShizukuEngine.execCommand("cat \"${apkFile.absolutePath}\" | pm install -r -S $size")
+                    if (exitCode == 0) {
+                        withContext(Dispatchers.Main) {
+                            Toast.makeText(appContext, "Đã cập nhật thành công qua Shizuku!", Toast.LENGTH_SHORT).show()
+                        }
+                        return@launch
+                    } else {
+                        Log.w(TAG, "Shizuku install failed: $output, falling back to standard installer")
+                    }
+                }
+
                 withContext(Dispatchers.Main) {
-                    installApk(appContext, apkFile)
+                    installApkViaIntent(appContext, apkFile)
                 }
 
             } catch (e: Exception) {
@@ -338,19 +357,12 @@ object OtaUpdateManager {
      * Khởi chạy Intent cài đặt hoặc dùng Shizuku nếu đã cấp quyền
      */
     fun installApk(context: Context, apkFile: File) {
-        try {
-            // 1. Thử cài đặt trực tiếp qua Shizuku nếu đang kích hoạt (không cần bấm xác nhận)
-            if (ShizukuEngine.isShizukuAvailable() && ShizukuEngine.hasShizukuPermission()) {
-                val (exitCode, output) = ShizukuEngine.execCommand("pm install -r \"${apkFile.absolutePath}\"")
-                if (exitCode == 0) {
-                    Toast.makeText(context, "Đã cập nhật thành công qua Shizuku!", Toast.LENGTH_SHORT).show()
-                    return
-                } else {
-                    Log.w(TAG, "Shizuku install failed: $output, falling back to standard installer")
-                }
-            }
+        installApkViaIntent(context, apkFile)
+    }
 
-            // 2. Kiểm tra quyền 'Cài đặt ứng dụng không rõ nguồn' trên Android 8+
+    private fun installApkViaIntent(context: Context, apkFile: File) {
+        try {
+            // 1. Kiểm tra quyền 'Cài đặt ứng dụng không rõ nguồn' trên Android 8+
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !context.packageManager.canRequestPackageInstalls()) {
                 Toast.makeText(context, "Vui lòng cho phép 'Cài đặt ứng dụng không rõ nguồn' cho Dynamic Hyper để cập nhật!", Toast.LENGTH_LONG).show()
                 val permIntent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES).apply {

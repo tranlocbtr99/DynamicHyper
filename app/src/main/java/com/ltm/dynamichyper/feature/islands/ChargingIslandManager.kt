@@ -331,6 +331,14 @@ class ChargingIslandManager(
         leftInfo.put("textInfo", leftText)
         bigIslandArea.put("imageTextInfoLeft", leftInfo)
 
+        val pillText = if (percent >= 100) {
+            "Đầy 100%"
+        } else if (showWattage) {
+            "$percent% • $wattStr"
+        } else {
+            "$percent%"
+        }
+
         val rightInfo = JSONObject()
         rightInfo.put("type", 1)
         val rightPic = JSONObject()
@@ -338,8 +346,8 @@ class ChargingIslandManager(
         rightPic.put("pic", "miui.focus.pic_hidden_pixel")
         rightInfo.put("picInfo", rightPic)
         val rightText = JSONObject()
-        rightText.put("title", titleText)
-        rightText.put("content", contentText)
+        rightText.put("title", pillText)
+        rightText.put("content", "")
         rightText.put("showHighlightColor", true)
         rightInfo.put("textInfo", rightText)
         bigIslandArea.put("imageTextInfoRight", rightInfo)
@@ -377,14 +385,14 @@ class ChargingIslandManager(
         val lightningBmp = createLiquidGlassLightningBitmap(tier)
         val pics = mapOf(
             PIC_CHARGING_LIGHTNING to lightningBmp,
-            "hidden_pixel" to Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+            "hidden_pixel" to FocusProtocolHelper.HIDDEN_PIXEL_BITMAP
         )
 
         val notif = FocusProtocolHelper.buildFocusNotification(
             context = context,
             title = titleText,
             content = contentText,
-            smallIconRes = R.drawable.ic_launcher_foreground,
+            smallIconRes = R.drawable.ic_stat_dynamic_hyper,
             jsonParam = jsonParam,
             pics = pics,
             isOngoing = false,

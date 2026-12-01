@@ -24,18 +24,22 @@ class MainActivity : ComponentActivity() {
 
     private lateinit var prefs: PreferencesManager
 
+    private var hasRequestedShizukuOnce = false
+
     private val binderReceivedListener = Shizuku.OnBinderReceivedListener {
-        if (!ShizukuEngine.hasShizukuPermission()) {
-            ShizukuEngine.requestShizukuPermission()
-        } else {
-            ShizukuEngine.applyOneTouchOptimizations(this)
+        if (ShizukuEngine.hasShizukuPermission()) {
+            CoroutineScope(Dispatchers.IO).launch {
+                ShizukuEngine.applyOneTouchOptimizations(this@MainActivity)
+            }
         }
     }
 
     private val requestPermissionResultListener =
         Shizuku.OnRequestPermissionResultListener { _, grantResult ->
             if (grantResult == PackageManager.PERMISSION_GRANTED) {
-                ShizukuEngine.applyOneTouchOptimizations(this)
+                CoroutineScope(Dispatchers.IO).launch {
+                    ShizukuEngine.applyOneTouchOptimizations(this@MainActivity)
+                }
             }
         }
 
@@ -44,36 +48,27 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         prefs = PreferencesManager(this)
 
-        // Tự động yêu cầu quyền gửi thông báo trên Android 13+ (HyperOS)
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
-            if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-                requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 101)
-            }
-        }
-
         try {
             Shizuku.addBinderReceivedListenerSticky(binderReceivedListener)
             Shizuku.addRequestPermissionResultListener(requestPermissionResultListener)
         } catch (_: Throwable) {}
 
-        // Kiểm tra và tự động yêu cầu hoặc áp dụng quyền Shizuku ngay khi mở app
-        if (ShizukuEngine.isShizukuAvailable()) {
-            if (!ShizukuEngine.hasShizukuPermission()) {
-                ShizukuEngine.requestShizukuPermission()
-            } else {
-                CoroutineScope(Dispatchers.IO).launch {
-                    ShizukuEngine.applyOneTouchOptimizations(this@MainActivity)
-                    com.ltm.dynamichyper.core.AppLogger.i("MainActivity", "Tự động áp dụng tối ưu hóa Shizuku & cấp Op 10020 thành công")
-                }
+        // Nếu đã từng cấp quyền Shizuku từ trước -> tự động tối ưu ngầm trên IO
+        if (ShizukuEngine.isShizukuAvailable() && ShizukuEngine.hasShizukuPermission()) {
+            CoroutineScope(Dispatchers.IO).launch {
+                ShizukuEngine.applyOneTouchOptimizations(this@MainActivity)
+                com.ltm.dynamichyper.core.AppLogger.i("MainActivity", "Tự động áp dụng tối ưu hóa Shizuku & cấp Op 10020 thành công")
             }
         }
 
-        // Tự động khởi động Đảo Chờ nếu đã bật trong thiết lập
+        // Tự động khởi động Đảo Chờ nếu đã bật trong thiết lập & đã chấp nhận điều khoản
         CoroutineScope(Dispatchers.Main).launch {
+            if (!prefs.isTermsAccepted.first()) return@launch
             val isIdle = prefs.isIdleIslandEnabled.first()
             val width = prefs.idleIslandWidth.first()
+            val style = prefs.idleIslandStyle.first()
             if (isIdle) {
-                IdleIslandManager.showIdleIsland(this@MainActivity, width)
+                IdleIslandManager.showIdleIsland(this@MainActivity, width, style)
             }
         }
 
@@ -111,25 +106,34 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (ShizukuEngine.isShizukuAvailable() && !ShizukuEngine.hasShizukuPermission()) {
-            ShizukuEngine.requestShizukuPermission()
-        }
-        // Khởi động KeepAliveService một cách an toàn khi Activity đã ở Foreground
-        try {
-            val serviceIntent = android.content.Intent(this, com.ltm.dynamichyper.service.KeepAliveService::class.java)
-            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-                startForegroundService(serviceIntent)
-            } else {
-                startService(serviceIntent)
+        CoroutineScope(Dispatchers.Main).launch {
+            if (!prefs.isTermsAccepted.first()) return@launch
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                    requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 101)
+                }
             }
-        } catch (e: Exception) {
-            com.ltm.dynamichyper.core.AppLogger.e("MainActivity", "Lỗi khởi động KeepAliveService trong onResume: ${e.message}")
-        }
+            if (!hasRequestedShizukuOnce && ShizukuEngine.isShizukuAvailable() && !ShizukuEngine.hasShizukuPermission()) {
+                hasRequestedShizukuOnce = true
+                ShizukuEngine.requestShizukuPermission()
+            }
+            // Khởi động KeepAliveService một cách an toàn khi Activity đã ở Foreground
+            try {
+                val serviceIntent = android.content.Intent(this@MainActivity, com.ltm.dynamichyper.service.KeepAliveService::class.java)
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                    startForegroundService(serviceIntent)
+                } else {
+                    startService(serviceIntent)
+                }
+            } catch (e: Exception) {
+                com.ltm.dynamichyper.core.AppLogger.e("MainActivity", "Lỗi khởi động KeepAliveService trong onResume: ${e.message}")
+            }
 
-        // Tự động khôi phục và duy trì Đảo Chờ ngay khi người dùng mở lại ứng dụng
-        try {
-            IdleIslandManager.getInstance()?.refresh()
-        } catch (_: Exception) {}
+            // Tự động khôi phục và duy trì Đảo Chờ ngay khi người dùng mở lại ứng dụng
+            try {
+                IdleIslandManager.getInstance()?.refresh()
+            } catch (_: Exception) {}
+        }
     }
 
     override fun onDestroy() {

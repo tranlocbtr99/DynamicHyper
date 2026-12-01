@@ -202,14 +202,14 @@ class RingerIslandManager(
         val ringerBmp = createRingerBitmap(mode, startColor, endColor)
         val pics = mapOf(
             PIC_RINGER_ICON to ringerBmp,
-            "hidden_pixel" to Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+            "hidden_pixel" to FocusProtocolHelper.HIDDEN_PIXEL_BITMAP
         )
 
         val notif = FocusProtocolHelper.buildFocusNotification(
             context = context,
             title = titleText,
             content = contentText,
-            smallIconRes = R.drawable.ic_launcher_foreground,
+            smallIconRes = R.drawable.ic_stat_dynamic_hyper,
             jsonParam = root.toString(),
             pics = pics,
             isOngoing = false,

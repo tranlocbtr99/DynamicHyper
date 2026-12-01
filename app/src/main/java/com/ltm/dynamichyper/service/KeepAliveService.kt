@@ -20,7 +20,9 @@ import com.ltm.dynamichyper.core.AppLogger
 import com.ltm.dynamichyper.core.FocusProtocolHelper
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Job
 
@@ -62,7 +64,8 @@ class KeepAliveService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val action = intent?.action
         if (ACTION_STOP == action) {
-            stopForeground(true)
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            foregroundStarted = false
             stopSelf()
             AppLogger.i(TAG, "KeepAliveService dừng theo yêu cầu")
             return START_NOT_STICKY
@@ -79,6 +82,7 @@ class KeepAliveService : Service() {
     override fun onDestroy() {
         super.onDestroy()
         rebindJob?.cancel()
+        foregroundStarted = false
         Log.d(TAG, "onDestroy")
         AppLogger.i(TAG, "KeepAliveService bị hủy")
     }
@@ -87,7 +91,6 @@ class KeepAliveService : Service() {
 
     private fun startForegroundCompat() {
         if (foregroundStarted) return
-        foregroundStarted = true
         createKeepAliveChannel()
         val notification = buildNotification()
         try {
@@ -96,13 +99,13 @@ class KeepAliveService : Service() {
             } else {
                 startForeground(NOTIFICATION_ID, notification)
             }
+            foregroundStarted = true
         } catch (e: Throwable) {
             AppLogger.e(TAG, "Lỗi khi gọi startForeground trong KeepAliveService: ${e.message}", e)
         }
     }
 
     private fun buildNotification(): Notification {
-        createKeepAliveChannel()
         val contentIntent = PendingIntent.getActivity(
             this, 0,
             Intent(this, MainActivity::class.java).apply {
@@ -111,7 +114,7 @@ class KeepAliveService : Service() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
         return NotificationCompat.Builder(this, KEEP_ALIVE_CHANNEL_ID)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_dynamic_hyper)
             .setContentTitle("Dịch vụ nền đang hoạt động")
             .setContentText("Giữ kết nối lắng nghe thông báo 24/7")
             .setContentIntent(contentIntent)
@@ -135,10 +138,12 @@ class KeepAliveService : Service() {
     }
 
     private fun schedulePeriodicRebind() {
-        rebindJob?.cancel()
-        rebindJob = CoroutineScope(Dispatchers.Default).launch {
-            while (true) {
-                delay(60 * 1000L)
+        if (rebindJob?.isActive == true) return
+        rebindJob = CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
+            while (isActive) {
+                delay(180 * 1000L) // 3 phút, chỉ kiểm tra khi màn hình sáng để tiết kiệm pin
+                val pm = getSystemService(POWER_SERVICE) as? android.os.PowerManager
+                if (pm != null && !pm.isInteractive) continue
                 if (!com.ltm.dynamichyper.core.ListenerWatchdog.isListenerConnected) {
                     rebindListener()
                 }

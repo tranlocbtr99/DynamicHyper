@@ -467,14 +467,18 @@ internal fun OverviewTabScreen(
             LiquidActionButton(
                 text = "⚡ BẬT ĐẢO",
                 onClick = {
-                    if (ShizukuEngine.isShizukuAvailable() && ShizukuEngine.hasShizukuPermission()) {
-                        ShizukuEngine.applyXmsfBypass(context)
-                        isOneTimeActivated = true
-                    }
-                    IdleIslandManager.resetCache()
-                    IdleIslandManager.showIdleIsland(context, idleIslandWidth, force = true)
-                    FocusProtocolHelper.sendVisualTestIsland(context)
                     Toast.makeText(context, "Đang bật Đảo Động...", Toast.LENGTH_SHORT).show()
+                    scope.launch {
+                        if (ShizukuEngine.isShizukuAvailable() && ShizukuEngine.hasShizukuPermission()) {
+                            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                ShizukuEngine.applyXmsfBypass(context)
+                            }
+                            isOneTimeActivated = true
+                        }
+                        IdleIslandManager.resetCache()
+                        IdleIslandManager.showIdleIsland(context, idleIslandWidth, idleIslandStyle, force = true)
+                        FocusProtocolHelper.sendVisualTestIsland(context)
+                    }
                 }
             )
 
@@ -488,24 +492,30 @@ internal fun OverviewTabScreen(
                             if (!ShizukuEngine.hasShizukuPermission()) {
                                 ShizukuEngine.requestShizukuPermission()
                             } else {
-                                val success = ShizukuEngine.applyOneTouchOptimizations(context)
-                                PermissionHelper.setMiuiFloatingNotificationEnabled(context.packageName, true)
-                                isShizukuReady = true
-                                isOneTimeActivated = ShizukuEngine.isOneTimeOptimizationActive(context)
-                                isNotificationAccessGranted = PermissionHelper.isNotificationAccessGranted(context)
-                                isPostNotificationGranted = PermissionHelper.isPostNotificationGranted(context)
-                                isFloatingNotificationGranted = PermissionHelper.isFloatingNotificationAllowed(context)
-                                isBatteryOptimizationIgnored = PermissionHelper.isBatteryOptimizationIgnored(context)
-                                isAutoStartGranted = PermissionHelper.isMiuiOpAllowed(context, PermissionHelper.OP_MIUI_BG_START)
-                                isLockscreenOpGranted = PermissionHelper.isMiuiOpAllowed(context, PermissionHelper.OP_MIUI_SHOW_WHEN_LOCKED)
-                                scope.launch { prefs.setAutoStartMarked(true) }
-                                IdleIslandManager.resetCache()
-                                IdleIslandManager.showIdleIsland(context, idleIslandWidth)
-                                Toast.makeText(
-                                    context,
-                                    if (success) "Đã kích hoạt 1 lần thành công! Bây giờ bạn có thể tắt Wireless Debugging & Shizuku." else "Đã áp dụng tối ưu hóa hệ thống.",
-                                    Toast.LENGTH_LONG
-                                ).show()
+                                Toast.makeText(context, "Đang kích hoạt tối ưu hóa qua Shizuku...", Toast.LENGTH_SHORT).show()
+                                scope.launch {
+                                    val success = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                        val ok = ShizukuEngine.applyOneTouchOptimizations(context)
+                                        PermissionHelper.setMiuiFloatingNotificationEnabled(context.packageName, true)
+                                        ok
+                                    }
+                                    isShizukuReady = true
+                                    isOneTimeActivated = ShizukuEngine.isOneTimeOptimizationActive(context)
+                                    isNotificationAccessGranted = PermissionHelper.isNotificationAccessGranted(context)
+                                    isPostNotificationGranted = PermissionHelper.isPostNotificationGranted(context)
+                                    isFloatingNotificationGranted = PermissionHelper.isFloatingNotificationAllowed(context)
+                                    isBatteryOptimizationIgnored = PermissionHelper.isBatteryOptimizationIgnored(context)
+                                    isAutoStartGranted = PermissionHelper.isMiuiOpAllowed(context, PermissionHelper.OP_MIUI_BG_START)
+                                    isLockscreenOpGranted = PermissionHelper.isMiuiOpAllowed(context, PermissionHelper.OP_MIUI_SHOW_WHEN_LOCKED)
+                                    prefs.setAutoStartMarked(true)
+                                    IdleIslandManager.resetCache()
+                                    IdleIslandManager.showIdleIsland(context, idleIslandWidth, idleIslandStyle)
+                                    Toast.makeText(
+                                        context,
+                                        if (success) "Đã kích hoạt 1 lần thành công! Bây giờ bạn có thể tắt Wireless Debugging & Shizuku." else "Đã áp dụng tối ưu hóa hệ thống.",
+                                        Toast.LENGTH_LONG
+                                    ).show()
+                                }
                             }
                         } else {
                             if (!isPostNotificationGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -905,79 +915,85 @@ internal fun OverviewTabScreen(
                         }
                     )
                 }
+            }
+        }
 
-                Spacer(modifier = Modifier.height(10.dp))
-                HorizontalDivider(color = GlassBorderSubtle)
+        // Card riêng cho Cài đặt Thông báo Đảo (luôn hiển thị kể cả khi người dùng tắt Đảo Chờ 24/7)
+        LiquidGlassCard(hazeState = hazeState) {
+            Text(
+                text = "Cài Đặt Thông Báo Đảo",
+                style = Typography.titleMedium.copy(fontWeight = FontWeight.Bold, fontSize = 15.sp)
+            )
+            Spacer(modifier = Modifier.height(10.dp))
 
-                GlassSettingItem(
-                    title = "Hiệu Ứng Gradient Thông Báo",
-                    subtitle = "Vòng phát quang gradient neon & màu nhấn theo từng ứng dụng khi thông báo bung ra.",
-                    checked = isNotificationGradientGlow,
-                    onCheckedChange = { checked ->
-                        scope.launch {
-                            prefs.setNotificationGradientGlow(checked)
-                        }
+            GlassSettingItem(
+                title = "Hiệu Ứng Gradient Thông Báo",
+                subtitle = "Vòng phát quang gradient neon & màu thương hiệu tự động theo từng ứng dụng khi thông báo bung ra.",
+                checked = isNotificationGradientGlow,
+                onCheckedChange = { checked ->
+                    scope.launch {
+                        prefs.setNotificationGradientGlow(checked)
                     }
-                )
-
-                Spacer(modifier = Modifier.height(10.dp))
-                HorizontalDivider(color = GlassBorderSubtle)
-
-                GlassSettingItem(
-                    title = "Giữ Đảo Thu Nhỏ Tại Camera",
-                    subtitle = "Bung to thông báo 4s rồi tự động thu nhỏ về camera, giữ hiển thị cho đến khi bạn xem hoặc xóa thông báo.",
-                    checked = isPersistentNotificationIsland,
-                    onCheckedChange = { checked ->
-                        scope.launch {
-                            prefs.setPersistentNotificationIsland(checked)
-                        }
-                    }
-                )
-
-                Spacer(modifier = Modifier.height(10.dp))
-                HorizontalDivider(color = GlassBorderSubtle)
-
-                GlassSettingItem(
-                    title = "Ẩn Thông Báo Gốc Khi Lên Đảo",
-                    subtitle = "Tự động ẩn thông báo tin nhắn gốc trên trung tâm thông báo sau khi đã đưa lên Đảo Động để tránh bị trùng lặp 2 thông báo.",
-                    checked = isHideOriginalNotification,
-                    onCheckedChange = { checked ->
-                        scope.launch {
-                            prefs.setHideOriginalNotification(checked)
-                        }
-                    }
-                )
-
-                if (isHideOriginalNotification) {
-                    Spacer(modifier = Modifier.height(10.dp))
-                    HorizontalDivider(color = GlassBorderSubtle)
-
-                    GlassSettingItem(
-                        title = "Giữ Âm Thanh & Rung Thông Báo Gốc",
-                        subtitle = "Cho phép Zalo, Messenger và các ứng dụng phát trọn vẹn tiếng chuông & nhịp rung (1.2s) trước khi tự động ẩn thông báo gốc (Không ảnh hưởng nhạc chuông cuộc gọi).",
-                        checked = isIslandSoundEnabled,
-                        onCheckedChange = { checked ->
-                            scope.launch {
-                                prefs.setIslandSoundEnabled(checked)
-                            }
-                        }
-                    )
                 }
+            )
 
+            Spacer(modifier = Modifier.height(10.dp))
+            HorizontalDivider(color = GlassBorderSubtle)
+
+            GlassSettingItem(
+                title = "Giữ Đảo Thu Nhỏ Tại Camera",
+                subtitle = "Bung to thông báo rồi tự động thu nhỏ về camera, giữ hiển thị cho đến khi bạn xem hoặc xóa thông báo.",
+                checked = isPersistentNotificationIsland,
+                onCheckedChange = { checked ->
+                    scope.launch {
+                        prefs.setPersistentNotificationIsland(checked)
+                    }
+                }
+            )
+
+            Spacer(modifier = Modifier.height(10.dp))
+            HorizontalDivider(color = GlassBorderSubtle)
+
+            GlassSettingItem(
+                title = "Ẩn Thông Báo Gốc Khi Lên Đảo",
+                subtitle = "Tự động ẩn thông báo tin nhắn gốc trên trung tâm thông báo khi đang mở khóa để tránh trùng lặp 2 thẻ (luôn giữ thẻ gốc khi khóa màn hình).",
+                checked = isHideOriginalNotification,
+                onCheckedChange = { checked ->
+                    scope.launch {
+                        prefs.setHideOriginalNotification(checked)
+                    }
+                }
+            )
+
+            if (isHideOriginalNotification) {
                 Spacer(modifier = Modifier.height(10.dp))
                 HorizontalDivider(color = GlassBorderSubtle)
 
                 GlassSettingItem(
-                    title = "Tắt Thông Báo Bong Bóng Chat Lặp Lại",
-                    subtitle = "Chặn bong bóng chat (Messenger, Zalo) tự phát lại thông báo liên tục khi đang mở hoặc kéo bong bóng trên màn hình.",
-                    checked = isSuppressChatBubble,
+                    title = "Giữ Âm Thanh & Rung Thông Báo Gốc",
+                    subtitle = "Cho phép Zalo, Messenger và các ứng dụng phát trọn vẹn tiếng chuông & nhịp rung (1.2s) trước khi tự động ẩn thông báo gốc (Không ảnh hưởng nhạc chuông cuộc gọi).",
+                    checked = isIslandSoundEnabled,
                     onCheckedChange = { checked ->
                         scope.launch {
-                            prefs.setSuppressChatBubble(checked)
+                            prefs.setIslandSoundEnabled(checked)
                         }
                     }
                 )
             }
+
+            Spacer(modifier = Modifier.height(10.dp))
+            HorizontalDivider(color = GlassBorderSubtle)
+
+            GlassSettingItem(
+                title = "Tắt Thông Báo Bong Bóng Chat Lặp Lại",
+                subtitle = "Chặn bong bóng chat (Messenger, Zalo) tự phát lại thông báo liên tục khi đang mở hoặc kéo bong bóng trên màn hình.",
+                checked = isSuppressChatBubble,
+                onCheckedChange = { checked ->
+                    scope.launch {
+                        prefs.setSuppressChatBubble(checked)
+                    }
+                }
+            )
         }
 
         // Bản quyền
