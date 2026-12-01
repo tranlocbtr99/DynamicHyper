@@ -31,8 +31,9 @@ class UnlockIslandManager(
         private const val TAG = "DynamicHyper_Unlock"
         private const val PIC_LOCKED = "unlock_0"
         private const val PIC_UNLOCKED = "unlock_1"
-        private const val STEP2_DELAY_MS = 220L
-        private const val AUTO_COLLAPSE_MS = 1600L
+        private const val INITIAL_DELAY_MS = 220L
+        private const val STEP2_DELAY_MS = 320L
+        private const val AUTO_COLLAPSE_MS = 2000L
         private const val DEBOUNCE_MS = 1500L
 
         private val PRIORITY_BLOCKERS = setOf("call", "record", "nav", "charging", "media", "native_media")
@@ -40,6 +41,8 @@ class UnlockIslandManager(
 
     @Volatile
     private var isEnabledCached: Boolean = true
+    @Volatile
+    private var wasScreenOff: Boolean = false
     @Volatile
     private var lastTriggerMs: Long = 0L
     private var animJob: Job? = null
@@ -56,19 +59,38 @@ class UnlockIslandManager(
         }
     }
 
+    fun onScreenOff() {
+        wasScreenOff = true
+        cancelIfActive()
+    }
+
+    fun onScreenOnIfUnlocked(): Boolean {
+        if (!wasScreenOff) return false
+        if (FocusProtocolHelper.isKeyguardLocked(context)) return false
+        return onUserPresent()
+    }
+
     /**
      * Gọi đồng bộ ngay khi nhận `ACTION_USER_PRESENT` TRƯỚC khi `IdleIslandManager` chạy,
      * để đặt blocker `"unlock"` ngay lập tức (tránh nháy đè giữa Đảo Mở Khóa và Đảo Chờ).
      */
     fun onUserPresent(): Boolean {
-        if (!isEnabledCached) return false
+        if (!isEnabledCached) {
+            AppLogger.d(TAG, "Bỏ qua Unlock Island: công tắc đang tắt")
+            return false
+        }
         val now = System.currentTimeMillis()
         if (now - lastTriggerMs < DEBOUNCE_MS) return false
 
         // Nhường tuyệt đối cho các đảo ưu tiên cao đang hoạt động
         val blockers = IdleIslandManager.getActiveBlockersSnapshot()
-        if (blockers.any { it in PRIORITY_BLOCKERS }) return false
+        val blocking = blockers.filter { it in PRIORITY_BLOCKERS }
+        if (blocking.isNotEmpty()) {
+            AppLogger.d(TAG, "Bỏ qua Unlock Island do có đảo ưu tiên: $blocking")
+            return false
+        }
 
+        wasScreenOff = false
         lastTriggerMs = now
         IdleIslandManager.setBlockerStatic("unlock", true)
         playUnlockSequence()
@@ -95,14 +117,18 @@ class UnlockIslandManager(
                     return@launch
                 }
 
-                // Frame 1 (0ms): Ổ khóa đang đóng
+                // Đợi 220ms vượt animation mở khóa Lockscreen -> Homescreen của HyperOS để SystemUI không nuốt đảo
+                delay(INITIAL_DELAY_MS)
+                ShizukuEngine.clearPostedActiveId(UNLOCK_NOTIFICATION_ID)
+
+                // Frame 1: Ổ khóa đang đóng
                 dispatchFrame(isUnlocked = false)
 
-                // Frame 2 (+220ms): Ổ khóa bật mở màu xanh lá + nhãn "Đã mở"
+                // Frame 2 (+320ms): Ổ khóa bật mở màu xanh lá + nhãn "Đã mở"
                 delay(STEP2_DELAY_MS)
                 dispatchFrame(isUnlocked = true)
 
-                // Thu gọn sau 1.6s -> trả về Đảo Chờ 24/7 mượt mà
+                // Thu gọn sau 2.0s -> trả về Đảo Chờ 24/7 mượt mà
                 delay(AUTO_COLLAPSE_MS)
                 collapseToIdle()
             } catch (_: CancellationException) {
@@ -117,7 +143,7 @@ class UnlockIslandManager(
     private fun dispatchFrame(isUnlocked: Boolean) {
         val picKey = if (isUnlocked) PIC_UNLOCKED else PIC_LOCKED
         val bmp = if (isUnlocked) unlockedBitmap else lockedBitmap
-        val pillLabel = if (isUnlocked) "Đã mở" else ""
+        val pillLabel = if (isUnlocked) "Đã mở" else "Mở khóa"
         val accentHex = if (isUnlocked) "#30D158" else "#38BDF8"
         val titleText = if (isUnlocked) "Đã mở khóa" else "Đang mở khóa"
 
@@ -134,20 +160,18 @@ class UnlockIslandManager(
                     put("showHighlightColor", false)
                 })
             })
-            if (pillLabel.isNotBlank()) {
-                put("imageTextInfoRight", JSONObject().apply {
+            put("imageTextInfoRight", JSONObject().apply {
+                put("type", 1)
+                put("picInfo", JSONObject().apply {
                     put("type", 1)
-                    put("picInfo", JSONObject().apply {
-                        put("type", 1)
-                        put("pic", "miui.focus.pic_hidden_pixel")
-                    })
-                    put("textInfo", JSONObject().apply {
-                        put("title", pillLabel)
-                        put("content", "")
-                        put("showHighlightColor", true)
-                    })
+                    put("pic", "miui.focus.pic_hidden_pixel")
                 })
-            }
+                put("textInfo", JSONObject().apply {
+                    put("title", pillLabel)
+                    put("content", "")
+                    put("showHighlightColor", true)
+                })
+            })
         }
 
         val paramIsland = JSONObject().apply {
@@ -158,7 +182,7 @@ class UnlockIslandManager(
             put("dismissIsland", true)
             put("maxSize", false)
             put("needCloseAnimation", true)
-            put("expandedTime", 0)
+            put("expandedTime", 2)
             put("highlightColor", accentHex)
             put("bigIslandArea", bigIslandArea)
             put("smallIslandArea", JSONObject().apply {
@@ -171,14 +195,14 @@ class UnlockIslandManager(
 
         val paramV2 = JSONObject().apply {
             put("protocol", 1)
-            put("business", "unlock_island")
+            put("business", "taxi")
             put("updatable", true)
             put("ticker", titleText)
-            put("timeout", 2500)
-            put("enableFloat", false)
+            put("timeout", 3000)
+            put("enableFloat", true)
             put("isShowNotification", false)
-            put("islandFirstFloat", false)
-            put("reopen", false)
+            put("islandFirstFloat", true)
+            put("reopen", true)
             put("param_island", paramIsland)
             put("baseInfo", JSONObject().apply {
                 put("type", 1)
@@ -213,8 +237,8 @@ class UnlockIslandManager(
             jsonParam = root.toString(),
             pics = pics,
             isOngoing = false,
-            onlyAlertOnce = true,
-            isSilent = true,
+            onlyAlertOnce = false,
+            isSilent = false,
             priority = NotificationCompat.PRIORITY_HIGH,
             enablePromotedLiveUpdate = false,
             largeIcon = bmp,
@@ -230,9 +254,7 @@ class UnlockIslandManager(
             scope = scope,
             skipProbe = true
         )
-        if (isUnlocked) {
-            AppLogger.d(TAG, "Đã hiển thị hiệu ứng Đảo Mở Khóa (Đã mở)")
-        }
+        AppLogger.i(TAG, "Đã bắn Đảo Mở Khóa (unlocked=$isUnlocked, pill=$pillLabel)")
     }
 
     private fun collapseToIdle() {

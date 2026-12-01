@@ -60,11 +60,12 @@ class DynamicNotificationService : NotificationListenerService() {
             val action = intent?.action ?: return
             when (action) {
                 Intent.ACTION_SCREEN_OFF -> {
-                    unlockIslandManager.cancelIfActive()
+                    unlockIslandManager.onScreenOff()
                     idleIslandManager.onScreenLockStateChanged(action)
                     reconcileActiveIslandsAndRestoreIdle(forceReassert = false)
                 }
                 Intent.ACTION_SCREEN_ON -> {
+                    unlockIslandManager.onScreenOnIfUnlocked()
                     idleIslandManager.onScreenLockStateChanged(action)
                     reconcileActiveIslandsAndRestoreIdle(forceReassert = false)
                 }
