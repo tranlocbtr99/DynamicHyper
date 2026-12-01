@@ -1,6 +1,6 @@
 {
-  "version": "2.5.1",
-  "versionCode": 70,
-  "downloadUrl": "https://raw.githubusercontent.com/tranlocbtr99/DynamicHyper/main/release/DynamicHyper-v2.5.1.apk",
-  "changelog": "• Sửa lỗi lỡ thông báo khi màn hình đang khoá: giữ nguyên thông báo gốc (âm thanh, rung, hiện trên màn hình khoá)\n• Không còn mất tin nhắn khi tắt \"Giữ Đảo Thu Nhỏ\"\n• Thêm nhật ký chẩn đoán trạng thái khoá màn hình"
+  "version": "2.6.0",
+  "versionCode": 79,
+  "downloadUrl": "https://raw.githubusercontent.com/tranlocbtr99/DynamicHyper/main/release/DynamicHyper-v2.6.0.apk",
+  "changelog": "• Đảo Đĩa Quay Vinyl & 4 cột sóng âm đổi màu theo bìa nhạc\n• Chuẩn hóa mọi loại Đảo siêu gọn (hết kéo dài viên thuốc), tự gọn khi chơi game/xoay ngang & DND\n• Logo app gốc trên avatar, nhãn thông minh OTP/Ngân hàng, nút Xóa 1-chạm & chip Trả lời nhanh\n• Trung tâm thông báo giữ đủ 5 tin chưa đọc & icon đơn sắc sắc nét\n• Đảo Chờ 24/7 chống nháy, tự khôi phục sau khi gạt ẩn, sửa Thời tiết & tiết kiệm pin nền\n• Logo Liquid Glass mới & cập nhật tương thích HyperIsland"
 }

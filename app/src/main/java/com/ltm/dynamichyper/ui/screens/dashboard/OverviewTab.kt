@@ -1193,6 +1193,54 @@ internal fun OverviewTabScreen(
         )
     }
 
+    val lastSeenChangelog by prefs.lastSeenChangelogVersion.collectAsState(initial = "__loading__")
+    val currentAppVer = remember { OtaUpdateManager.getCurrentVersion(context) }
+    var showWhatsNewDialog by remember { mutableStateOf(false) }
+
+    LaunchedEffect(lastSeenChangelog) {
+        if (lastSeenChangelog != "__loading__" && lastSeenChangelog != currentAppVer) {
+            showWhatsNewDialog = true
+        }
+    }
+
+    if (showWhatsNewDialog) {
+        AlertDialog(
+            onDismissRequest = {
+                showWhatsNewDialog = false
+                scope.launch { prefs.setLastSeenChangelogVersion(currentAppVer) }
+            },
+            containerColor = Color(0xFF1E1E22),
+            title = {
+                Text(
+                    text = "Có Gì Mới (v$currentAppVer)",
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White
+                )
+            },
+            text = {
+                Text(
+                    text = "• Đảo Đĩa Quay Vinyl & sóng âm đổi màu theo bìa nhạc\n" +
+                        "• Chuẩn hóa mọi loại Đảo siêu gọn (hết kéo dài viên thuốc), tự gọn khi chơi game/xoay ngang & DND\n" +
+                        "• Logo app gốc trên avatar, nhãn thông minh OTP/Ngân hàng, nút Xóa 1-chạm & chip Trả lời nhanh\n" +
+                        "• Trung tâm thông báo giữ đủ 5 tin chưa đọc & icon đơn sắc sắc nét\n" +
+                        "• Đảo Chờ 24/7 chống nháy, tự khôi phục sau khi gạt ẩn, sửa Thời tiết & tiết kiệm pin nền\n" +
+                        "• Logo Liquid Glass mới & cập nhật tương thích HyperIsland",
+                    color = TextSecondary,
+                    fontSize = 13.sp,
+                    lineHeight = 19.sp
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showWhatsNewDialog = false
+                    scope.launch { prefs.setLastSeenChangelogVersion(currentAppVer) }
+                }) {
+                    Text("Đã Hiểu", color = AppleBlue, fontWeight = FontWeight.Bold)
+                }
+            }
+        )
+    }
+
     if (showTermsDialog) {
         TermsAndDisclaimerDialog(onAccept = { showTermsDialog = false })
     }

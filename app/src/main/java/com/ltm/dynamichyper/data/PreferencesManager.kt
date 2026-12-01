@@ -48,6 +48,7 @@ class PreferencesManager(private val context: Context) {
         val KEY_HIDE_ORIGINAL_NOTIFICATION = booleanPreferencesKey("hide_original_notification_v2")
         val KEY_SUPPRESS_CHAT_BUBBLE = booleanPreferencesKey("suppress_chat_bubble")
         val KEY_ISLAND_SOUND_ENABLED = booleanPreferencesKey("island_sound_enabled")
+        val KEY_LAST_SEEN_CHANGELOG_VERSION = stringPreferencesKey("last_seen_changelog_version")
 
         // Exact Bank Information: Techcombank - Tran Minh Loc - 4444444790
         val KEY_BANK_NAME = stringPreferencesKey("bank_name")
@@ -118,6 +119,7 @@ class PreferencesManager(private val context: Context) {
     val isHideOriginalNotification: Flow<Boolean> = context.dataStore.data.map { it[KEY_HIDE_ORIGINAL_NOTIFICATION] ?: true }
     val isSuppressChatBubble: Flow<Boolean> = context.dataStore.data.map { it[KEY_SUPPRESS_CHAT_BUBBLE] ?: true }
     val isIslandSoundEnabled: Flow<Boolean> = context.dataStore.data.map { it[KEY_ISLAND_SOUND_ENABLED] ?: true }
+    val lastSeenChangelogVersion: Flow<String> = context.dataStore.data.map { it[KEY_LAST_SEEN_CHANGELOG_VERSION] ?: "" }
 
     suspend fun setHideOriginalNotification(enabled: Boolean) {
         context.dataStore.edit { it[KEY_HIDE_ORIGINAL_NOTIFICATION] = enabled }
@@ -237,5 +239,9 @@ class PreferencesManager(private val context: Context) {
 
     suspend fun setBlockFullscreenCall(value: Boolean) {
         context.dataStore.edit { it[KEY_BLOCK_FULLSCREEN_CALL] = value }
+    }
+
+    suspend fun setLastSeenChangelogVersion(version: String) {
+        context.dataStore.edit { it[KEY_LAST_SEEN_CHANGELOG_VERSION] = version }
     }
 }
