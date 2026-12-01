@@ -53,8 +53,8 @@ class MediaIslandManager(
         private const val CMD_NEXT = "next"
         private const val PIC_VINYL = "media_vinyl"
         private const val PIC_WAVE = "media_wave"
-        private const val FRAME_COUNT = 8
-        private const val SPIN_INTERVAL_MS = 1500L
+        private const val FRAME_COUNT = 12
+        private const val SPIN_INTERVAL_MS = 400L
     }
 
     private var activeSbnKey: String? = null
@@ -144,8 +144,7 @@ class MediaIslandManager(
 
                 if (title.isBlank() && artist.isBlank()) return@withContext
 
-                val pbState = mediaController?.playbackState?.state
-                isPlaying = pbState == PlaybackState.STATE_PLAYING || pbState == PlaybackState.STATE_BUFFERING
+                isPlaying = inferIsPlaying(sbn, mediaController)
                 activeSbnKey = sbn.key
                 activePackage = sbn.packageName
                 activeContentIntent = sbn.notification.contentIntent
@@ -171,6 +170,23 @@ class MediaIslandManager(
                 restartSpinLoopIfNeeded()
             }
         }
+    }
+
+    private fun inferIsPlaying(sbn: StatusBarNotification, ctrl: MediaController?): Boolean {
+        val pbState = ctrl?.playbackState?.state
+        if (pbState != null) {
+            return pbState == PlaybackState.STATE_PLAYING || pbState == PlaybackState.STATE_BUFFERING
+        }
+        // Fallback nếu MediaController chưa kịp đồng bộ playbackState: kiểm tra nút "Tạm dừng / Pause" trong thông báo gốc
+        val actions = sbn.notification.actions
+        if (!actions.isNullOrEmpty()) {
+            val hasPauseAction = actions.any { act ->
+                val t = act.title?.toString()?.lowercase() ?: ""
+                t.contains("pause") || t.contains("tạm dừng") || t.contains("dừng")
+            }
+            if (hasPauseAction) return true
+        }
+        return true
     }
 
     fun onMediaNotificationRemoved(sbnKey: String) {
@@ -216,7 +232,8 @@ class MediaIslandManager(
                     }
                 }
             }
-            ctrl.registerCallback(cb)
+            // BẮT BUỘC truyền Handler(Looper.getMainLooper()) vì attachControllerIfNeeded chạy trên Dispatchers.Default!
+            ctrl.registerCallback(cb, android.os.Handler(android.os.Looper.getMainLooper()))
             mediaController = ctrl
             controllerCallback = cb
         } catch (e: Exception) {
@@ -253,8 +270,15 @@ class MediaIslandManager(
         val frames = vinylFrames
         val waves = waveFrames
         if (frames.isEmpty() || waves.isEmpty()) return
-        val discBmp = frames[frameIndex % frames.size]
-        val waveBmp = if (isPlaying) waves[frameIndex % waves.size] else waves.last()
+        val discIdx = frameIndex % frames.size
+        val waveIdx = if (isPlaying) frameIndex % (waves.size - 1) else (waves.size - 1)
+        val discBmp = frames[discIdx]
+        val waveBmp = waves[waveIdx]
+
+        // QUAN TRỌNG: Đổi tên key ảnh theo từng frame (media_vinyl_0..11, media_wave_0..3)
+        // để HyperOS FocusPlugin thấy chuỗi JSON miui.focus.param thay đổi và BẮT BUỘC vẽ lại frame xoay mới!
+        val vinylKey = "${PIC_VINYL}_$discIdx"
+        val waveKey = "${PIC_WAVE}_$waveIdx"
 
         val isLocked = FocusProtocolHelper.isKeyguardLocked(context)
         val actionsMap = mutableMapOf<String, Any>()
@@ -292,7 +316,7 @@ class MediaIslandManager(
 
         val paramIsland = JSONObject().apply {
             put("islandProperty", if (isLocked) 0 else 1)
-            put("islandPriority", 3)
+            put("islandPriority", 4)
             put("islandTimeout", 86400000)
             put("islandOrder", false)
             put("dismissIsland", false)
@@ -305,7 +329,7 @@ class MediaIslandManager(
                     put("type", 1)
                     put("picInfo", JSONObject().apply {
                         put("type", 1)
-                        put("pic", "miui.focus.pic_$PIC_VINYL")
+                        put("pic", "miui.focus.pic_$vinylKey")
                     })
                     put("textInfo", JSONObject().apply {
                         put("title", "")
@@ -317,7 +341,7 @@ class MediaIslandManager(
                     put("type", 1)
                     put("picInfo", JSONObject().apply {
                         put("type", 1)
-                        put("pic", "miui.focus.pic_$PIC_WAVE")
+                        put("pic", "miui.focus.pic_$waveKey")
                     })
                     put("textInfo", JSONObject().apply {
                         put("title", "")
@@ -329,7 +353,7 @@ class MediaIslandManager(
             put("smallIslandArea", JSONObject().apply {
                 put("picInfo", JSONObject().apply {
                     put("type", 1)
-                    put("pic", "miui.focus.pic_$PIC_VINYL")
+                    put("pic", "miui.focus.pic_$vinylKey")
                 })
             })
         }
@@ -349,7 +373,7 @@ class MediaIslandManager(
                 put("type", 1)
                 put("picInfo", JSONObject().apply {
                     put("type", 1)
-                    put("pic", "miui.focus.pic_$PIC_VINYL")
+                    put("pic", "miui.focus.pic_$vinylKey")
                 })
                 put("title", currentTitle)
                 put("content", currentArtist)
@@ -372,7 +396,7 @@ class MediaIslandManager(
             content = currentArtist,
             smallIconRes = R.drawable.ic_stat_dynamic_hyper,
             jsonParam = jsonParam,
-            pics = mapOf(PIC_VINYL to discBmp, PIC_WAVE to waveBmp),
+            pics = mapOf(vinylKey to discBmp, waveKey to waveBmp),
             isOngoing = true,
             onlyAlertOnce = true,
             isSilent = true,
@@ -393,7 +417,7 @@ class MediaIslandManager(
             skipProbe = skipProbe
         )
         if (!skipProbe) {
-            AppLogger.i(TAG, "Đã bật Đảo Đĩa Quay: $currentTitle ($currentArtist, playing=$isPlaying)")
+            AppLogger.i(TAG, "Đã bật Đảo Đĩa Quay: $currentTitle ($currentArtist, playing=$isPlaying, frame=$discIdx)")
         }
     }
 

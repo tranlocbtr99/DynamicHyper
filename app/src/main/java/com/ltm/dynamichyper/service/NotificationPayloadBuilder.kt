@@ -203,6 +203,22 @@ object NotificationPayloadBuilder {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
+        // Khi người dùng gạt xóa thẻ Đảo -> gửi broadcast đồng bộ xóa luôn thông báo gốc (trừ nhạc/báo thức/tiến trình)
+        val deletePendingIntent = if (!isMedia && !isAlarm && progressPercent == null) {
+            val dismissIntent = Intent(DynamicNotificationService.ACTION_ISLAND_DISMISSED).apply {
+                setPackage(context.packageName)
+                putExtra(IslandTapActivity.EXTRA_SBN_KEY, sbn.key)
+                putExtra(IslandTapActivity.EXTRA_ISLAND_ID, dynamicIslandId)
+                putExtra(IslandTapActivity.EXTRA_TARGET_PKG, sbn.packageName)
+            }
+            PendingIntent.getBroadcast(
+                context,
+                dynamicIslandId xor 0x5A5A,
+                dismissIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+        } else null
+
         return FocusProtocolHelper.buildFocusNotification(
             context = context,
             title = title,
@@ -218,7 +234,8 @@ object NotificationPayloadBuilder {
             keepIslandOnLockscreen = isAlarm || isNewMessage,
             notificationId = dynamicIslandId,
             subText = appLabel,
-            inboxLines = inboxLines
+            inboxLines = inboxLines,
+            deleteIntent = deletePendingIntent
         )
     }
 

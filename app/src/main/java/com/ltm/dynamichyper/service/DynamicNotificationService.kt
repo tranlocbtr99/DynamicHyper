@@ -69,43 +69,24 @@ class DynamicNotificationService : NotificationListenerService() {
 
     private val islandClickReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            if (intent?.action == IslandTapActivity.ACTION_ISLAND_CLICKED) {
-                val sbnKey = intent.getStringExtra(IslandTapActivity.EXTRA_SBN_KEY)
-                val islandId = intent.getIntExtra(IslandTapActivity.EXTRA_ISLAND_ID, -1)
-                val isPersistentInteractive = intent.getBooleanExtra(IslandTapActivity.EXTRA_IS_MEDIA, false)
-                if (isPersistentInteractive) {
-                    Log.d(TAG, "Người dùng chạm mở trình phát nhạc/video/báo thức -> giữ đảo (key=$sbnKey)")
-                    return
-                }
-                Log.i(TAG, "Người dùng đã nhấn xem thông báo trên Đảo (key=$sbnKey, id=$islandId) -> Dọn đảo & khôi phục Đảo Chờ")
-
-                if (sbnKey != null) {
-                    activeDynamicIslands.remove(sbnKey)
-                    expandingNotificationKeys.remove(sbnKey)
-                    intentionallyRemovedKeys.remove(sbnKey)
-                    activeDismissJobs.remove(sbnKey)?.cancel()
-                    lastNotificationContent.remove(sbnKey)
-                    try {
-                        cancelNotification(sbnKey)
-                    } catch (_: Exception) {}
-                }
-                if (islandId != -1) {
-                    val siblingKeys = activeDynamicIslands.entries.filter { it.value == islandId }.map { it.key }
-                    for (k in siblingKeys) {
-                        activeDynamicIslands.remove(k)
-                        expandingNotificationKeys.remove(k)
-                        intentionallyRemovedKeys.remove(k)
-                        activeDismissJobs.remove(k)?.cancel()
-                        lastNotificationContent.remove(k)
+            when (intent?.action) {
+                IslandTapActivity.ACTION_ISLAND_CLICKED -> {
+                    val sbnKey = intent.getStringExtra(IslandTapActivity.EXTRA_SBN_KEY)
+                    val islandId = intent.getIntExtra(IslandTapActivity.EXTRA_ISLAND_ID, -1)
+                    val isPersistentInteractive = intent.getBooleanExtra(IslandTapActivity.EXTRA_IS_MEDIA, false)
+                    if (isPersistentInteractive) {
+                        Log.d(TAG, "Người dùng chạm mở trình phát nhạc/video/báo thức -> giữ đảo (key=$sbnKey)")
+                        return
                     }
-                    messageHistoryByIslandId.remove(islandId)
-                    IslandProbe.cancelTrack(islandId)
-                    ShizukuEngine.clearPostedActiveId(islandId)
-                    try {
-                        NotificationManagerCompat.from(this@DynamicNotificationService).cancel(islandId)
-                    } catch (_: Exception) {}
+                    Log.i(TAG, "Người dùng đã nhấn xem thông báo trên Đảo (key=$sbnKey, id=$islandId) -> Dọn đảo & khôi phục Đảo Chờ")
+                    dismissIslandAndCancelOriginals(sbnKey = sbnKey, islandId = islandId, cancelOwnIsland = true)
                 }
-                idleIslandManager.onEventCountChanged(expandingNotificationKeys.size)
+                ACTION_ISLAND_DISMISSED -> {
+                    val sbnKey = intent.getStringExtra(IslandTapActivity.EXTRA_SBN_KEY)
+                    val islandId = intent.getIntExtra(IslandTapActivity.EXTRA_ISLAND_ID, -1)
+                    Log.i(TAG, "Người dùng gạt xóa trên Đảo (deleteIntent, key=$sbnKey, id=$islandId) -> Xóa luôn thông báo gốc")
+                    dismissIslandAndCancelOriginals(sbnKey = sbnKey, islandId = islandId, cancelOwnIsland = false)
+                }
             }
         }
     }
@@ -152,10 +133,14 @@ class DynamicNotificationService : NotificationListenerService() {
         }
         registerReceiver(screenReceiver, screenFilter)
 
+        val islandActionFilter = IntentFilter().apply {
+            addAction(IslandTapActivity.ACTION_ISLAND_CLICKED)
+            addAction(ACTION_ISLAND_DISMISSED)
+        }
         ContextCompat.registerReceiver(
             this,
             islandClickReceiver,
-            IntentFilter(IslandTapActivity.ACTION_ISLAND_CLICKED),
+            islandActionFilter,
             ContextCompat.RECEIVER_NOT_EXPORTED
         )
     }
@@ -249,14 +234,14 @@ class DynamicNotificationService : NotificationListenerService() {
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
-        handleNotificationRemoved(sbn)
+        handleNotificationRemoved(sbn, -1)
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?, rankingMap: RankingMap?, reason: Int) {
-        handleNotificationRemoved(sbn)
+        handleNotificationRemoved(sbn, reason)
     }
 
-    private fun handleNotificationRemoved(sbn: StatusBarNotification?) {
+    private fun handleNotificationRemoved(sbn: StatusBarNotification?, reason: Int) {
         sbn ?: return
 
         if (sbn.packageName == packageName) {
@@ -294,17 +279,23 @@ class DynamicNotificationService : NotificationListenerService() {
                     }
                 }
                 else -> {
-                    val matchingKeys = activeDynamicIslands.entries.filter { it.value == sbn.id }.map { it.key }
-                    if (matchingKeys.isNotEmpty()) {
-                        for (k in matchingKeys) {
-                            activeDynamicIslands.remove(k)
-                            expandingNotificationKeys.remove(k)
-                            activeDismissJobs.remove(k)?.cancel()
-                            lastNotificationContent.remove(k)
-                            intentionallyRemovedKeys.remove(k)
+                    val isUserDismissed = (reason == REASON_CANCEL || reason == REASON_CANCEL_ALL)
+                    if (isUserDismissed) {
+                        Log.i(TAG, "Người dùng gạt xóa thẻ Đảo (id=${sbn.id}, reason=$reason) -> Xóa luôn thông báo gốc")
+                        dismissIslandAndCancelOriginals(sbnKey = null, islandId = sbn.id, cancelOwnIsland = false)
+                    } else {
+                        val matchingKeys = activeDynamicIslands.entries.filter { it.value == sbn.id }.map { it.key }
+                        if (matchingKeys.isNotEmpty()) {
+                            for (k in matchingKeys) {
+                                activeDynamicIslands.remove(k)
+                                expandingNotificationKeys.remove(k)
+                                activeDismissJobs.remove(k)?.cancel()
+                                lastNotificationContent.remove(k)
+                                intentionallyRemovedKeys.remove(k)
+                            }
+                            messageHistoryByIslandId.remove(sbn.id)
+                            idleIslandManager.onEventCountChanged(expandingNotificationKeys.size)
                         }
-                        messageHistoryByIslandId.remove(sbn.id)
-                        idleIslandManager.onEventCountChanged(expandingNotificationKeys.size)
                     }
                 }
             }
@@ -640,6 +631,69 @@ class DynamicNotificationService : NotificationListenerService() {
         }
     }
 
+    /**
+     * Dọn thẻ Đảo và đồng bộ xóa toàn bộ thông báo gốc liên kết (khi người dùng chạm xem hoặc gạt xóa trên Đảo).
+     * Tự động bỏ qua cuộc gọi đang đổ chuông & bong bóng chat đang mở để tránh tác dụng phụ.
+     */
+    private fun dismissIslandAndCancelOriginals(sbnKey: String?, islandId: Int, cancelOwnIsland: Boolean) {
+        val keysToCancel = LinkedHashSet<String>()
+        if (sbnKey != null) keysToCancel.add(sbnKey)
+        if (islandId != -1) {
+            activeDynamicIslands.entries.filter { it.value == islandId }.forEach { keysToCancel.add(it.key) }
+        }
+
+        val liveMap = try {
+            activeNotifications?.associateBy { it.key } ?: emptyMap()
+        } catch (_: Exception) {
+            emptyMap()
+        }
+
+        val affectedPackages = LinkedHashSet<String>()
+        for (k in keysToCancel) {
+            activeDynamicIslands.remove(k)
+            expandingNotificationKeys.remove(k)
+            intentionallyRemovedKeys.remove(k)
+            activeDismissJobs.remove(k)?.cancel()
+            pendingOriginalCancelJobs.remove(k)?.cancel()
+            lastNotificationContent.remove(k)
+
+            val origSbn = liveMap[k]
+            if (origSbn != null) {
+                val isCall = origSbn.notification?.category == Notification.CATEGORY_CALL ||
+                    origSbn.notification?.fullScreenIntent != null ||
+                    CallIslandManager.isCallNotification(origSbn)
+                val isBubble = isBubbleAttachedNotification(origSbn)
+                if (!isCall && !isBubble && !origSbn.isOngoing) {
+                    affectedPackages.add(origSbn.packageName)
+                    try {
+                        cancelNotification(k)
+                    } catch (_: Exception) {}
+                }
+            } else {
+                try {
+                    cancelNotification(k)
+                } catch (_: Exception) {}
+            }
+        }
+
+        // Dọn Group Summary mồ côi của các app gốc vừa bị xóa thông báo con
+        for (pkg in affectedPackages) {
+            sweepOrphanGroupSummaries(pkg, "")
+        }
+
+        if (islandId != -1) {
+            messageHistoryByIslandId.remove(islandId)
+            IslandProbe.cancelTrack(islandId)
+            ShizukuEngine.clearPostedActiveId(islandId)
+            if (cancelOwnIsland) {
+                try {
+                    NotificationManagerCompat.from(this).cancel(islandId)
+                } catch (_: Exception) {}
+            }
+        }
+        idleIslandManager.onEventCountChanged(expandingNotificationKeys.size)
+    }
+
     private fun isDeviceLockedOrScreenOff(): Boolean {
         val interactive = try {
             (getSystemService(POWER_SERVICE) as? android.os.PowerManager)?.isInteractive ?: true
@@ -836,6 +890,7 @@ class DynamicNotificationService : NotificationListenerService() {
     }
 
     companion object {
+        const val ACTION_ISLAND_DISMISSED = "com.ltm.dynamichyper.ACTION_ISLAND_DISMISSED"
         private val IGNORED_SYSTEM_PACKAGES = setOf(
             "android",
             "com.android.systemui",

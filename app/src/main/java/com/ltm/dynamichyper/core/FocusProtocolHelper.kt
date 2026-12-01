@@ -197,7 +197,8 @@ object FocusProtocolHelper {
         notificationId: Int? = null,
         forceLockscreenProperty: Boolean? = null,
         subText: String? = null,
-        inboxLines: List<String> = emptyList()
+        inboxLines: List<String> = emptyList(),
+        deleteIntent: android.app.PendingIntent? = null
     ): Notification {
         // Luôn đảm bảo Channel được khởi tạo với IMPORTANCE_HIGH trước khi build
         setupChannel(context)
@@ -248,6 +249,9 @@ object FocusProtocolHelper {
 
         if (contentIntent != null) {
             builder.setContentIntent(contentIntent)
+        }
+        if (deleteIntent != null) {
+            builder.setDeleteIntent(deleteIntent)
         }
         if (largeIcon != null) {
             builder.setLargeIcon(largeIcon)
