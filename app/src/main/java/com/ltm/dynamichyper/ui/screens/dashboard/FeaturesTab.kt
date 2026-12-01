@@ -274,10 +274,34 @@ internal fun FeaturesTabScreen(
 
             GlassSettingItem(
                 title = "Hiệu Ứng Đảo Mở Khóa (Unlock)",
-                subtitle = "Hiển thị hiệu ứng ổ khóa mở kiểu Face ID quanh camera khi mở khóa màn hình, tự trả về Đảo Chờ sau 1.6s",
+                subtitle = "Hiển thị hiệu ứng ổ khóa mở kiểu Face ID quanh camera khi mở khóa màn hình, tự trả về Đảo Chờ sau 2s",
                 checked = isUnlockEnabled,
                 onCheckedChange = { scope.launch { prefs.setUnlockIslandEnabled(it) } }
             )
+
+            if (isUnlockEnabled) {
+                val ctx = androidx.compose.ui.platform.LocalContext.current
+                Box(
+                    modifier = Modifier
+                        .padding(start = 8.dp, bottom = 6.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(AppleGreen.copy(alpha = 0.16f))
+                        .clickable {
+                            val ok = com.ltm.dynamichyper.feature.islands.UnlockIslandManager.triggerTestUnlock(ctx)
+                            android.widget.Toast.makeText(
+                                ctx,
+                                if (ok) "Đang chạy thử hiệu ứng Đảo Mở Khóa..." else "Dịch vụ thông báo chưa kết nối!",
+                                android.widget.Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                ) {
+                    Text(
+                        text = "🔓 Thử hiệu ứng Mở khóa ngay",
+                        style = Typography.bodyMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = AppleGreen)
+                    )
+                }
+            }
 
             HorizontalDivider(color = GlassBorderSubtle, modifier = Modifier.padding(vertical = 4.dp))
 

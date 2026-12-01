@@ -31,12 +31,26 @@ class UnlockIslandManager(
         private const val TAG = "DynamicHyper_Unlock"
         private const val PIC_LOCKED = "unlock_0"
         private const val PIC_UNLOCKED = "unlock_1"
-        private const val INITIAL_DELAY_MS = 220L
+        private const val INITIAL_DELAY_MS = 320L
         private const val STEP2_DELAY_MS = 320L
         private const val AUTO_COLLAPSE_MS = 2000L
-        private const val DEBOUNCE_MS = 1500L
+        private const val DEBOUNCE_MS = 1200L
 
-        private val PRIORITY_BLOCKERS = setOf("call", "record", "nav", "charging", "media", "native_media")
+        // Chỉ nhường cho các đảo khẩn cấp; KHÔNG để nhạc nền (media/native_media) chặn hiệu ứng mở khóa
+        private val PRIORITY_BLOCKERS = setOf("call", "record", "nav")
+
+        @Volatile
+        private var instance: UnlockIslandManager? = null
+
+        fun triggerTestUnlock(context: Context): Boolean {
+            val mgr = instance
+            return if (mgr != null) {
+                mgr.triggerTestNow()
+                true
+            } else {
+                false
+            }
+        }
     }
 
     @Volatile
@@ -51,12 +65,19 @@ class UnlockIslandManager(
     private val unlockedBitmap: Bitmap by lazy { createLockBitmap(isUnlocked = true) }
 
     init {
+        instance = this
         scope.launch {
             prefs.isUnlockIslandEnabled.collect { enabled ->
                 isEnabledCached = enabled
                 if (!enabled) cancelIfActive()
             }
         }
+    }
+
+    fun triggerTestNow() {
+        lastTriggerMs = System.currentTimeMillis()
+        IdleIslandManager.setBlockerStatic("unlock", true)
+        playUnlockSequence(skipInitialDelay = true)
     }
 
     fun onScreenOff() {
@@ -108,17 +129,19 @@ class UnlockIslandManager(
         IdleIslandManager.setBlockerStatic("unlock", false)
     }
 
-    private fun playUnlockSequence() {
+    private fun playUnlockSequence(skipInitialDelay: Boolean = false) {
         animJob?.cancel()
         animJob = scope.launch {
             try {
-                if (!prefs.isUnlockIslandEnabled.first()) {
+                if (!skipInitialDelay && !prefs.isUnlockIslandEnabled.first()) {
                     cancelIfActive()
                     return@launch
                 }
 
-                // Đợi 220ms vượt animation mở khóa Lockscreen -> Homescreen của HyperOS để SystemUI không nuốt đảo
-                delay(INITIAL_DELAY_MS)
+                // Đợi 320ms vượt animation mở khóa Lockscreen -> Homescreen & nhịp hideIdleIsland(150ms)
+                if (!skipInitialDelay) {
+                    delay(INITIAL_DELAY_MS)
+                }
                 ShizukuEngine.clearPostedActiveId(UNLOCK_NOTIFICATION_ID)
 
                 // Frame 1: Ổ khóa đang đóng
@@ -176,7 +199,7 @@ class UnlockIslandManager(
 
         val paramIsland = JSONObject().apply {
             put("islandProperty", 1)
-            put("islandPriority", 4)
+            put("islandPriority", 5)
             put("islandTimeout", 3)
             put("islandOrder", false)
             put("dismissIsland", true)
@@ -240,9 +263,9 @@ class UnlockIslandManager(
             onlyAlertOnce = false,
             isSilent = false,
             priority = NotificationCompat.PRIORITY_HIGH,
-            enablePromotedLiveUpdate = false,
+            enablePromotedLiveUpdate = true,
             largeIcon = bmp,
-            keepIslandOnLockscreen = false,
+            keepIslandOnLockscreen = true,
             notificationId = UNLOCK_NOTIFICATION_ID,
             forceLockscreenProperty = false
         )
