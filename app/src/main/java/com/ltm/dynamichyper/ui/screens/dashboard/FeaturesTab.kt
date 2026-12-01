@@ -88,6 +88,7 @@ internal fun FeaturesTabScreen(
     val isVpnEnabled by prefs.isVpnIslandEnabled.collectAsState(initial = true)
     val isRingerEnabled by prefs.isRingerIslandEnabled.collectAsState(initial = true)
     val isBluetoothEnabled by prefs.isBluetoothIslandEnabled.collectAsState(initial = true)
+    val isUnlockEnabled by prefs.isUnlockIslandEnabled.collectAsState(initial = true)
     val isPaletteColorEnabled by prefs.isPaletteColorEnabled.collectAsState(initial = true)
     val isChargingEnabled by prefs.isChargingEnabled.collectAsState(initial = true)
     val isChargingWattageEnabled by prefs.isChargingWattageEnabled.collectAsState(initial = true)
@@ -267,6 +268,15 @@ internal fun FeaturesTabScreen(
                 subtitle = "Bung đảo hiển thị tên tai nghe và phần trăm dung lượng pin khi kết nối Bluetooth",
                 checked = isBluetoothEnabled,
                 onCheckedChange = { scope.launch { prefs.setBluetoothIslandEnabled(it) } }
+            )
+
+            HorizontalDivider(color = GlassBorderSubtle, modifier = Modifier.padding(vertical = 4.dp))
+
+            GlassSettingItem(
+                title = "Hiệu Ứng Đảo Mở Khóa (Unlock)",
+                subtitle = "Hiển thị hiệu ứng ổ khóa mở kiểu Face ID quanh camera khi mở khóa màn hình, tự trả về Đảo Chờ sau 1.6s",
+                checked = isUnlockEnabled,
+                onCheckedChange = { scope.launch { prefs.setUnlockIslandEnabled(it) } }
             )
 
             HorizontalDivider(color = GlassBorderSubtle, modifier = Modifier.padding(vertical = 4.dp))
