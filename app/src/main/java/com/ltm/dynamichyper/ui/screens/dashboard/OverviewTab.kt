@@ -1036,7 +1036,7 @@ internal fun OverviewTabScreen(
             Text(
                 text = "Copyright © 2026 Trần Minh Lộc (tranlocbtr99@gmail.com). Bảo lưu mọi quyền (All Rights Reserved).\n" +
                         "• Phần mềm độc quyền — Nghiêm cấm sao chép, trích xuất, dịch ngược hoặc thương mại hóa trái phép.\n" +
-                        "• Tương thích: Xiaomi, Redmi, POCO (HyperOS 1, 2, 3, 4)",
+                        "• Tương thích: HyperOS có tính năng thông báo HyperIsland",
                 style = Typography.bodyMedium.copy(fontSize = 12.sp, color = TextSecondary, lineHeight = 20.sp)
             )
 

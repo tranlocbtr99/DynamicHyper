@@ -120,7 +120,7 @@ fun SplashScreen(
             Spacer(modifier = Modifier.height(8.dp))
 
             Text(
-                text = "iOS Liquid Glass Edition for Xiaomi HyperOS 4",
+                text = "Tương thích HyperOS có tính năng thông báo HyperIsland",
                 style = Typography.bodyMedium.copy(
                     color = TextSecondary,
                     fontSize = 13.sp
