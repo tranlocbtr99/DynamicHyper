@@ -84,8 +84,9 @@ class DynamicNotificationService : NotificationListenerService() {
                 ACTION_ISLAND_DISMISSED -> {
                     val sbnKey = intent.getStringExtra(IslandTapActivity.EXTRA_SBN_KEY)
                     val islandId = intent.getIntExtra(IslandTapActivity.EXTRA_ISLAND_ID, -1)
-                    Log.i(TAG, "Người dùng gạt xóa trên Đảo (deleteIntent, key=$sbnKey, id=$islandId) -> Xóa luôn thông báo gốc")
-                    dismissIslandAndCancelOriginals(sbnKey = sbnKey, islandId = islandId, cancelOwnIsland = false)
+                    val cancelOwn = intent.getBooleanExtra(EXTRA_CANCEL_OWN_ISLAND, true)
+                    Log.i(TAG, "Người dùng xóa trên Đảo (cancelOwn=$cancelOwn, key=$sbnKey, id=$islandId) -> Xóa luôn thông báo gốc & khôi phục Đảo Chờ")
+                    dismissIslandAndCancelOriginals(sbnKey = sbnKey, islandId = islandId, cancelOwnIsland = cancelOwn)
                 }
             }
         }
@@ -611,18 +612,34 @@ class DynamicNotificationService : NotificationListenerService() {
                 delay(5500L)
                 expandingNotificationKeys.remove(sbn.key)
                 activeDismissJobs.remove(sbn.key)
-                // Nếu thẻ gốc đã bị ẩn thì thẻ Focus là bản DUY NHẤT của tin nhắn → không được huỷ
-                if (!isPersistent && !willCancelOriginal) {
-                    activeDynamicIslands.remove(sbn.key)
-                    intentionallyRemovedKeys.remove(sbn.key)
-                    val stillReferenced = activeDynamicIslands.values.any { it == dynamicIslandId }
-                    if (!stillReferenced) {
-                        messageHistoryByIslandId.remove(dynamicIslandId)
-                        IslandProbe.cancelTrack(dynamicIslandId)
-                        ShizukuEngine.clearPostedActiveId(dynamicIslandId)
+                if (!isPersistent) {
+                    if (willCancelOriginal) {
+                        // Thẻ gốc đã ẩn -> chuyển thẻ thành Notification thuần (KHÔNG gắn miui.focus.param)
+                        // để vẫn giữ nguyên tin nhắn trong Trung tâm thông báo, đồng thời giải phóng 100% slot Đảo cho Đảo Chờ 24/7!
+                        val shadeOnly = NotificationPayloadBuilder.buildShadeOnlyNotification(
+                            context = this@DynamicNotificationService,
+                            sbn = sbn,
+                            title = title.ifBlank { sbn.packageName.substringAfterLast('.') },
+                            text = text,
+                            dynamicIslandId = dynamicIslandId,
+                            inboxLines = inboxLines
+                        )
                         try {
-                            NotificationManagerCompat.from(this@DynamicNotificationService).cancel(dynamicIslandId)
+                            IslandProbe.cancelTrack(dynamicIslandId)
+                            NotificationManagerCompat.from(this@DynamicNotificationService).notify(dynamicIslandId, shadeOnly)
                         } catch (_: Exception) {}
+                    } else {
+                        activeDynamicIslands.remove(sbn.key)
+                        intentionallyRemovedKeys.remove(sbn.key)
+                        val stillReferenced = activeDynamicIslands.values.any { it == dynamicIslandId }
+                        if (!stillReferenced) {
+                            messageHistoryByIslandId.remove(dynamicIslandId)
+                            IslandProbe.cancelTrack(dynamicIslandId)
+                            ShizukuEngine.clearPostedActiveId(dynamicIslandId)
+                            try {
+                                NotificationManagerCompat.from(this@DynamicNotificationService).cancel(dynamicIslandId)
+                            } catch (_: Exception) {}
+                        }
                     }
                 }
                 idleIslandManager.onEventCountChanged(expandingNotificationKeys.size)
@@ -891,6 +908,7 @@ class DynamicNotificationService : NotificationListenerService() {
 
     companion object {
         const val ACTION_ISLAND_DISMISSED = "com.ltm.dynamichyper.ACTION_ISLAND_DISMISSED"
+        const val EXTRA_CANCEL_OWN_ISLAND = "cancel_own_island"
         private val IGNORED_SYSTEM_PACKAGES = setOf(
             "android",
             "com.android.systemui",

@@ -210,6 +210,7 @@ object NotificationPayloadBuilder {
                 putExtra(IslandTapActivity.EXTRA_SBN_KEY, sbn.key)
                 putExtra(IslandTapActivity.EXTRA_ISLAND_ID, dynamicIslandId)
                 putExtra(IslandTapActivity.EXTRA_TARGET_PKG, sbn.packageName)
+                putExtra(DynamicNotificationService.EXTRA_CANCEL_OWN_ISLAND, false)
             }
             PendingIntent.getBroadcast(
                 context,
@@ -237,6 +238,77 @@ object NotificationPayloadBuilder {
             inboxLines = inboxLines,
             deleteIntent = deletePendingIntent
         )
+    }
+
+    /**
+     * Dựng thông báo thuần (KHÔNG gắn miui.focus.param) để giữ lại tin nhắn đầy đủ trong Trung tâm thông báo
+     * sau khi Đảo đã bung xong, đồng thời giải phóng 100% slot Focus Island cho Đảo Chờ 24/7 hiện lại ngay lập tức.
+     */
+    fun buildShadeOnlyNotification(
+        context: Context,
+        sbn: StatusBarNotification,
+        title: String,
+        text: String,
+        dynamicIslandId: Int,
+        inboxLines: List<String> = emptyList()
+    ): Notification {
+        FocusProtocolHelper.setupChannel(context)
+        val appLabel = getAppLabel(context, sbn.packageName)
+        val cleanText = stripDuplicateSenderPrefix(title, text)
+        val (rawAvatarBmp, hasSenderAvatar) = extractCircularAvatarWithFlag(context, sbn)
+        val avatarBmp = if (hasSenderAvatar) overlayAppBadge(context, rawAvatarBmp, sbn.packageName) else rawAvatarBmp
+
+        val tapIntent = Intent(context, IslandTapActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION
+            putExtra(IslandTapActivity.EXTRA_SBN_KEY, sbn.key)
+            putExtra(IslandTapActivity.EXTRA_ISLAND_ID, dynamicIslandId)
+            putExtra(IslandTapActivity.EXTRA_ORIGINAL_INTENT, sbn.notification.contentIntent)
+            putExtra(IslandTapActivity.EXTRA_TARGET_PKG, sbn.packageName)
+            putExtra(IslandTapActivity.EXTRA_IS_MEDIA, false)
+        }
+        val wrappedContentIntent = PendingIntent.getActivity(
+            context,
+            dynamicIslandId,
+            tapIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val deleteIntent = PendingIntent.getBroadcast(
+            context,
+            dynamicIslandId xor 0x5A5A,
+            Intent(DynamicNotificationService.ACTION_ISLAND_DISMISSED).apply {
+                setPackage(context.packageName)
+                putExtra(IslandTapActivity.EXTRA_SBN_KEY, sbn.key)
+                putExtra(IslandTapActivity.EXTRA_ISLAND_ID, dynamicIslandId)
+                putExtra(IslandTapActivity.EXTRA_TARGET_PKG, sbn.packageName)
+                putExtra(DynamicNotificationService.EXTRA_CANCEL_OWN_ISLAND, false)
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val builder = androidx.core.app.NotificationCompat.Builder(context, FocusProtocolHelper.CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_dynamic_hyper)
+            .setContentTitle(title)
+            .setContentText(cleanText)
+            .setSubText(appLabel)
+            .setLargeIcon(avatarBmp)
+            .setContentIntent(wrappedContentIntent)
+            .setDeleteIntent(deleteIntent)
+            .setOnlyAlertOnce(true)
+            .setSilent(true)
+            .setAutoCancel(true)
+            .setVisibility(androidx.core.app.NotificationCompat.VISIBILITY_PUBLIC)
+            .setGroup("dh_shade_$dynamicIslandId")
+
+        if (inboxLines.size > 1) {
+            val inbox = androidx.core.app.NotificationCompat.InboxStyle().setBigContentTitle(title)
+            inboxLines.forEach { inbox.addLine(it) }
+            inbox.setSummaryText(appLabel)
+            builder.setStyle(inbox)
+        } else if (cleanText.length > 48) {
+            builder.setStyle(androidx.core.app.NotificationCompat.BigTextStyle().bigText(cleanText))
+        }
+        return builder.build()
     }
 
     private fun compactLabel(raw: String, maxLen: Int): String {
@@ -332,70 +404,102 @@ object NotificationPayloadBuilder {
             })
         }
 
-        val rawActions = sbn.notification.actions ?: return
-        for ((index, act) in rawActions.withIndex()) {
-            if (textButtonsArray.length() >= maxButtons) break
-            val rawActionTitle = act.title?.toString()?.trim() ?: ""
-            if (rawActionTitle.isBlank()) continue
-            val shortTitle = normalizeActionLabel(rawActionTitle)
+        val rawActions = sbn.notification.actions
+        if (rawActions != null) {
+            for ((index, act) in rawActions.withIndex()) {
+                if (textButtonsArray.length() >= maxButtons) break
+                val rawActionTitle = act.title?.toString()?.trim() ?: ""
+                if (rawActionTitle.isBlank()) continue
+                val shortTitle = normalizeActionLabel(rawActionTitle)
 
-            val remoteInputs = act.remoteInputs
-            if (!isMedia && !isAlarm && remoteInputs != null && remoteInputs.isNotEmpty() && act.actionIntent != null) {
-                val resultKey = remoteInputs[0].resultKey
-                val replyIntent = Intent(context, InlineReplyActivity::class.java).apply {
-                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION
-                    putExtra("pending_intent", act.actionIntent)
-                    putExtra("result_key", resultKey)
-                    putExtra("package_name", sbn.packageName)
-                    putExtra("sender_title", title)
-                    putExtra("original_text", text)
-                    putExtra("sbn_key", sbn.key)
-                    putExtra("island_id", dynamicIslandId)
+                val remoteInputs = act.remoteInputs
+                if (!isMedia && !isAlarm && remoteInputs != null && remoteInputs.isNotEmpty() && act.actionIntent != null) {
+                    val resultKey = remoteInputs[0].resultKey
+                    val replyIntent = Intent(context, InlineReplyActivity::class.java).apply {
+                        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION
+                        putExtra("pending_intent", act.actionIntent)
+                        putExtra("result_key", resultKey)
+                        putExtra("package_name", sbn.packageName)
+                        putExtra("sender_title", title)
+                        putExtra("original_text", text)
+                        putExtra("sbn_key", sbn.key)
+                        putExtra("island_id", dynamicIslandId)
+                    }
+                    val replyPendingIntent = PendingIntent.getActivity(
+                        context,
+                        (sbn.key + "_reply").hashCode(),
+                        replyIntent,
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
+                    )
+                    val actionKey = "miui.focus.action_reply"
+                    val nativeAction = Notification.Action.Builder(
+                        Icon.createWithResource(context, R.drawable.ic_stat_dynamic_hyper),
+                        "Trả lời",
+                        replyPendingIntent
+                    ).build()
+                    actionsMap[actionKey] = nativeAction
+                    textButtonsArray.put(JSONObject().apply {
+                        put("type", 1)
+                        put("actionTitle", "Trả lời")
+                        put("action", actionKey)
+                        put("actionIntent", actionKey)
+                        put("actionIntentType", 1)
+                        put("actionTitleColor", "#0A84FF")
+                    })
+                } else if (act.actionIntent != null) {
+                    val actionKey = "miui.focus.action_$index"
+                    val nativeAction = Notification.Action.Builder(
+                        act.getIcon() ?: Icon.createWithResource(context, R.drawable.ic_stat_dynamic_hyper),
+                        shortTitle,
+                        act.actionIntent
+                    ).build()
+                    actionsMap[actionKey] = nativeAction
+                    val colorHex = when {
+                        isAlarm && (rawActionTitle.contains("tắt", true) || rawActionTitle.contains("dismiss", true) || rawActionTitle.contains("stop", true)) -> "#FF453A"
+                        isAlarm -> "#FFD60A"
+                        shortTitle == "Đã đọc" -> "#A1A1AA"
+                        else -> "#FFFFFF"
+                    }
+                    textButtonsArray.put(JSONObject().apply {
+                        put("type", 1)
+                        put("actionTitle", shortTitle)
+                        put("action", actionKey)
+                        put("actionIntent", actionKey)
+                        put("actionIntentType", 1)
+                        put("actionTitleColor", colorHex)
+                    })
                 }
-                val replyPendingIntent = PendingIntent.getActivity(
-                    context,
-                    (sbn.key + "_reply").hashCode(),
-                    replyIntent,
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
-                )
-                val actionKey = "miui.focus.action_reply"
-                val nativeAction = Notification.Action.Builder(
-                    Icon.createWithResource(context, R.drawable.ic_stat_dynamic_hyper),
-                    "Trả lời",
-                    replyPendingIntent
-                ).build()
-                actionsMap[actionKey] = nativeAction
-                textButtonsArray.put(JSONObject().apply {
-                    put("type", 1)
-                    put("actionTitle", "Trả lời")
-                    put("action", actionKey)
-                    put("actionIntent", actionKey)
-                    put("actionIntentType", 1)
-                    put("actionTitleColor", "#0A84FF")
-                })
-            } else if (act.actionIntent != null) {
-                val actionKey = "miui.focus.action_$index"
-                val nativeAction = Notification.Action.Builder(
-                    act.getIcon() ?: Icon.createWithResource(context, R.drawable.ic_stat_dynamic_hyper),
-                    shortTitle,
-                    act.actionIntent
-                ).build()
-                actionsMap[actionKey] = nativeAction
-                val colorHex = when {
-                    isAlarm && (rawActionTitle.contains("tắt", true) || rawActionTitle.contains("dismiss", true) || rawActionTitle.contains("stop", true)) -> "#FF453A"
-                    isAlarm -> "#FFD60A"
-                    shortTitle == "Đã đọc" -> "#A1A1AA"
-                    else -> "#FFFFFF"
-                }
-                textButtonsArray.put(JSONObject().apply {
-                    put("type", 1)
-                    put("actionTitle", shortTitle)
-                    put("action", actionKey)
-                    put("actionIntent", actionKey)
-                    put("actionIntentType", 1)
-                    put("actionTitleColor", colorHex)
-                })
             }
+        }
+
+        // Bổ sung nút "Xóa" 1-chạm ngay trên thẻ bung Đảo (xóa sạch cả Đảo + Trung tâm thông báo + thông báo gốc)
+        if (!isMedia && !isAlarm && textButtonsArray.length() < maxButtons) {
+            val clearPi = PendingIntent.getBroadcast(
+                context,
+                dynamicIslandId xor 0x3C3C,
+                Intent(DynamicNotificationService.ACTION_ISLAND_DISMISSED).apply {
+                    setPackage(context.packageName)
+                    putExtra(IslandTapActivity.EXTRA_SBN_KEY, sbn.key)
+                    putExtra(IslandTapActivity.EXTRA_ISLAND_ID, dynamicIslandId)
+                    putExtra(IslandTapActivity.EXTRA_TARGET_PKG, sbn.packageName)
+                    putExtra(DynamicNotificationService.EXTRA_CANCEL_OWN_ISLAND, true)
+                },
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val actionKey = "miui.focus.action_clear"
+            actionsMap[actionKey] = Notification.Action.Builder(
+                Icon.createWithResource(context, R.drawable.ic_stat_dynamic_hyper),
+                "Xóa",
+                clearPi
+            ).build()
+            textButtonsArray.put(JSONObject().apply {
+                put("type", 1)
+                put("actionTitle", "Xóa")
+                put("action", actionKey)
+                put("actionIntent", actionKey)
+                put("actionIntentType", 1)
+                put("actionTitleColor", "#A1A1AA")
+            })
         }
     }
 

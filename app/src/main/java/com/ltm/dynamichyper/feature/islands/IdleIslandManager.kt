@@ -297,7 +297,7 @@ class IdleIslandManager(
 
             val paramIsland = JSONObject().apply {
                 put("islandProperty", if (isLocked) 0 else 1)
-                put("islandPriority", 2)
+                put("islandPriority", 3) // Ngang hàng thông báo thường để tự khôi phục ngay sau khi gạt ẩn viên thuốc thông báo
                 put("islandTimeout", 86400000)
                 put("islandOrder", false)
                 put("dismissIsland", false)
