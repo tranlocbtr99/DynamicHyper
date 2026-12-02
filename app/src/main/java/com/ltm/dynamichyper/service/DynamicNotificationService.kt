@@ -584,6 +584,19 @@ class DynamicNotificationService : NotificationListenerService() {
         )
 
         FocusProtocolHelper.postNotificationSafely(this, dynamicIslandId, notification, scope = serviceScope)
+        val otpForBus = if (!isMedia && !isAlarm) com.ltm.dynamichyper.core.SmartActionsExtractor.findOtpCode("$title $text") else null
+        com.ltm.dynamichyper.feature.islands.LiquidIslandStateBus.publish(
+            com.ltm.dynamichyper.feature.islands.LiquidIslandStateBus.IslandSnapshot(
+                kind = com.ltm.dynamichyper.feature.islands.LiquidIslandStateBus.IslandKind.NOTIFICATION,
+                title = title.ifBlank { sbn.packageName.substringAfterLast('.') },
+                subtitle = text,
+                badgeText = try { packageManager.getApplicationLabel(packageManager.getApplicationInfo(sbn.packageName, 0)).toString() } catch (_: Throwable) { "Thông báo" },
+                packageName = sbn.packageName,
+                otpCode = otpForBus,
+                contentIntent = sbn.notification.contentIntent
+            )
+        )
+        com.ltm.dynamichyper.feature.islands.IslandTapInterceptor.sync(this)
 
         if (willCancelOriginal) {
             pendingOriginalCancelJobs.remove(sbn.key)?.cancel()

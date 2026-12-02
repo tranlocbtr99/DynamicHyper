@@ -404,6 +404,19 @@ class ChargingIslandManager(
 
         isChargingIslandShowing = true
         IdleIslandManager.setBlockerStatic("charging", true)
+        LiquidIslandStateBus.publish(
+            LiquidIslandStateBus.IslandSnapshot(
+                kind = LiquidIslandStateBus.IslandKind.CHARGING,
+                title = titleText,
+                subtitle = contentText,
+                accentHex = tier.highlightColor,
+                percent = percent,
+                wattage = watts,
+                etaText = getTimeToFull(percent, watts),
+                tierName = tier.tierName
+            )
+        )
+        IslandTapInterceptor.sync(context)
         ShizukuEngine.clearPostedActiveId(CHARGING_NOTIFICATION_ID)
         FocusProtocolHelper.postNotificationSafely(context, CHARGING_NOTIFICATION_ID, notif)
         AppLogger.i(TAG, "Hiển thị Đảo Sạc tạm thời ($titleText) -> tự thu về Đảo Chờ sau ${AUTO_COLLAPSE_MS / 1000}s")
@@ -427,7 +440,9 @@ class ChargingIslandManager(
         try {
             NotificationManagerCompat.from(context).cancel(CHARGING_NOTIFICATION_ID)
         } catch (_: Exception) {}
+        LiquidIslandStateBus.clear(LiquidIslandStateBus.IslandKind.CHARGING)
         IdleIslandManager.setBlockerStatic("charging", false)
+        IslandTapInterceptor.sync(context)
     }
 
     private fun createLiquidGlassLightningBitmap(tier: ChargingTier): Bitmap {

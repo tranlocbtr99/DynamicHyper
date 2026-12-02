@@ -149,6 +149,15 @@ object ScreenRecordingIslandManager {
             )
 
             IdleIslandManager.setBlockerStatic("record", true)
+            LiquidIslandStateBus.publish(
+                LiquidIslandStateBus.IslandSnapshot(
+                    kind = LiquidIslandStateBus.IslandKind.RECORDING,
+                    title = "Đang quay màn hình",
+                    subtitle = "Hệ thống đang ghi hình trực tiếp",
+                    badgeText = "REC"
+                )
+            )
+            IslandTapInterceptor.sync(context)
             com.ltm.dynamichyper.core.FocusProtocolHelper.postNotificationSafely(context, RECORDING_NOTIFICATION_ID, notification)
         } catch (e: Exception) {
             Log.e(TAG, "Failed to show recording island: ${e.message}")
@@ -163,6 +172,8 @@ object ScreenRecordingIslandManager {
         } catch (e: Exception) {
             Log.e(TAG, "Failed to hide recording island: ${e.message}")
         }
+        LiquidIslandStateBus.clear(LiquidIslandStateBus.IslandKind.RECORDING)
         IdleIslandManager.setBlockerStatic("record", false)
+        IslandTapInterceptor.sync(context)
     }
 }

@@ -195,7 +195,9 @@ class CallIslandManager(
         try {
             NotificationManagerCompat.from(context).cancel(CALL_ISLAND_ID)
         } catch (_: Exception) {}
+        LiquidIslandStateBus.clear(LiquidIslandStateBus.IslandKind.CALL)
         IdleIslandManager.setBlockerStatic("call", false)
+        IslandTapInterceptor.sync(context)
         Log.i(TAG, "Call Island hidden")
     }
 
@@ -389,6 +391,21 @@ class CallIslandManager(
                 notification.actions = callActions.toTypedArray()
             }
 
+            LiquidIslandStateBus.publish(
+                LiquidIslandStateBus.IslandSnapshot(
+                    kind = LiquidIslandStateBus.IslandKind.CALL,
+                    title = callerName,
+                    subtitle = effectiveStatus,
+                    accentHex = "#34C759",
+                    artwork = circularAvatar,
+                    contentIntent = contentIntent,
+                    primaryActionLabel = "Nghe máy",
+                    primaryActionIntent = answerAction?.actionIntent,
+                    secondaryActionLabel = "Từ chối",
+                    secondaryActionIntent = declineAction?.actionIntent
+                )
+            )
+            IslandTapInterceptor.sync(context)
             FocusProtocolHelper.postNotificationSafely(context, CALL_ISLAND_ID, notification)
             Log.i(TAG, "Call Island successfully posted for: $callerName")
         } catch (e: Exception) {

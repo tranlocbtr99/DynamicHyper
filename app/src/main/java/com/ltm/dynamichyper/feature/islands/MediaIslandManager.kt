@@ -166,6 +166,27 @@ class MediaIslandManager(
                 }
 
                 IdleIslandManager.setBlockerStatic("media", true)
+                LiquidIslandStateBus.publish(
+                    LiquidIslandStateBus.IslandSnapshot(
+                        kind = LiquidIslandStateBus.IslandKind.MEDIA,
+                        title = currentTitle,
+                        subtitle = currentArtist,
+                        accentHex = currentAccentHex,
+                        packageName = activePackage ?: "",
+                        artwork = vinylFrames.firstOrNull(),
+                        isPlaying = isPlaying,
+                        contentIntent = activeContentIntent,
+                        onMediaPrev = { try { mediaController?.transportControls?.skipToPrevious() } catch (_: Throwable) {} },
+                        onMediaPlayPause = {
+                            try {
+                                val tc = mediaController?.transportControls
+                                if (isPlaying) tc?.pause() else tc?.play()
+                            } catch (_: Throwable) {}
+                        },
+                        onMediaNext = { try { mediaController?.transportControls?.skipToNext() } catch (_: Throwable) {} }
+                    )
+                )
+                IslandTapInterceptor.sync(context)
                 dispatchCurrentFrame(skipProbe = false)
                 restartSpinLoopIfNeeded()
             }
@@ -209,7 +230,9 @@ class MediaIslandManager(
         try {
             NotificationManagerCompat.from(context).cancel(MEDIA_ISLAND_ID)
         } catch (_: Exception) {}
+        LiquidIslandStateBus.clear(LiquidIslandStateBus.IslandKind.MEDIA)
         IdleIslandManager.setBlockerStatic("media", false)
+        IslandTapInterceptor.sync(context)
     }
 
     private fun attachControllerIfNeeded(sbn: StatusBarNotification, token: MediaSession.Token) {

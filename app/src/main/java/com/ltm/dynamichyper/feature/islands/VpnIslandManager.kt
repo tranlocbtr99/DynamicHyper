@@ -191,6 +191,8 @@ class VpnIslandManager(private val context: Context) {
         try {
             NotificationManagerCompat.from(context).cancel(VPN_NOTIFICATION_ID)
         } catch (_: Exception) {}
+        LiquidIslandStateBus.clear(LiquidIslandStateBus.IslandKind.VPN)
         IdleIslandManager.setBlockerStatic("vpn", false)
+        IslandTapInterceptor.sync(context)
     }
 }

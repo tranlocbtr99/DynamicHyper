@@ -419,17 +419,40 @@ internal fun HomeTabScreen(
                     HorizontalDivider(color = GlassBorderSubtle)
                     Spacer(modifier = Modifier.height(4.dp))
 
+                    val hasOverlay = PermissionHelper.isOverlayGranted(context)
                     LiquidSettingRow(
-                        title = "Thẻ bung ảnh động (Thời tiết • Pin • RAM)",
-                        subtitle = "Chạm Đảo Chờ để bung thẻ kính lỏng có sóng & hiệu ứng động 60fps",
+                        title = "Thẻ bung hoạt ảnh toàn thẻ (1-Chạm)",
+                        subtitle = if (hasOverlay) "Đang bật bung 1-Chạm ✓ cho Thời tiết, Pin, RAM, Nhạc, Tin nhắn, Sạc..."
+                        else "Cấp quyền Hiển thị trên ứng dụng khác để chạm 1 lần bung thẳng thẻ hoạt ảnh",
                         checked = isAnimatedIdleExpand,
                         onCheckedChange = { enabled ->
                             scope.launch {
                                 prefs.setAnimatedIdleExpandEnabled(enabled)
                                 IdleIslandManager.showIdleIsland(context, idleWidth, idleStyle, force = true)
+                                com.ltm.dynamichyper.feature.islands.IslandTapInterceptor.sync(context)
                             }
                         }
                     )
+                    if (isAnimatedIdleExpand && !hasOverlay) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        LiquidActionPill(
+                            text = "Cấp quyền Bung 1-Chạm (Hiển thị trên ứng dụng khác)",
+                            icon = Icons.Default.Layers,
+                            active = true,
+                            accentColor = OceanGlowPrimary,
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = {
+                                try {
+                                    context.startActivity(
+                                        Intent(
+                                            android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                            android.net.Uri.parse("package:${context.packageName}")
+                                        ).apply { flags = Intent.FLAG_ACTIVITY_NEW_TASK }
+                                    )
+                                } catch (_: Throwable) {}
+                            }
+                        )
+                    }
                 }
             }
         }

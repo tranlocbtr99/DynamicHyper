@@ -89,7 +89,9 @@ class BluetoothIslandManager(
     }
 
     fun startListening() {
+        LiquidIslandStateBus.clear(LiquidIslandStateBus.IslandKind.BLUETOOTH)
         IdleIslandManager.setBlockerStatic("bluetooth", false)
+        IslandTapInterceptor.sync(context)
         val filter = IntentFilter().apply {
             addAction(BluetoothDevice.ACTION_ACL_CONNECTED)
             addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED)
@@ -301,6 +303,16 @@ class BluetoothIslandManager(
         )
 
         IdleIslandManager.setBlockerStatic("bluetooth", true)
+        LiquidIslandStateBus.publish(
+            LiquidIslandStateBus.IslandSnapshot(
+                kind = LiquidIslandStateBus.IslandKind.BLUETOOTH,
+                title = deviceName,
+                subtitle = if (batteryPercent in 0..100) "Pin tai nghe: $batteryPercent%" else "Đã kết nối Bluetooth",
+                badgeText = "BLUETOOTH",
+                percent = batteryPercent
+            )
+        )
+        IslandTapInterceptor.sync(context)
         ShizukuEngine.clearPostedActiveId(BLUETOOTH_NOTIFICATION_ID)
         FocusProtocolHelper.postNotificationSafely(context, BLUETOOTH_NOTIFICATION_ID, notif)
         AppLogger.i(TAG, "Hiển thị Đảo Bluetooth: $titleText")
@@ -320,7 +332,9 @@ class BluetoothIslandManager(
         try {
             NotificationManagerCompat.from(context).cancel(BLUETOOTH_NOTIFICATION_ID)
         } catch (_: Exception) {}
+        LiquidIslandStateBus.clear(LiquidIslandStateBus.IslandKind.BLUETOOTH)
         IdleIslandManager.setBlockerStatic("bluetooth", false)
+        IslandTapInterceptor.sync(context)
     }
 
     private fun createHeadphonesBitmap(isDisconnected: Boolean, batteryPercent: Int): Bitmap {

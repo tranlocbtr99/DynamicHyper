@@ -78,7 +78,9 @@ class RingerIslandManager(
     }
 
     fun startListening() {
+        LiquidIslandStateBus.clear(LiquidIslandStateBus.IslandKind.RINGER)
         IdleIslandManager.setBlockerStatic("ringer", false)
+        IslandTapInterceptor.sync(context)
         val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
         lastRingerMode = audioManager?.ringerMode ?: AudioManager.RINGER_MODE_NORMAL
         isInitialized = false
@@ -220,6 +222,15 @@ class RingerIslandManager(
         )
 
         IdleIslandManager.setBlockerStatic("ringer", true)
+        LiquidIslandStateBus.publish(
+            LiquidIslandStateBus.IslandSnapshot(
+                kind = LiquidIslandStateBus.IslandKind.RINGER,
+                title = titleText,
+                subtitle = contentText,
+                badgeText = "ÂM THANH"
+            )
+        )
+        IslandTapInterceptor.sync(context)
         ShizukuEngine.clearPostedActiveId(RINGER_NOTIFICATION_ID)
         FocusProtocolHelper.postNotificationSafely(context, RINGER_NOTIFICATION_ID, notif)
         AppLogger.i(TAG, "Hiển thị Đảo Chế Độ Âm Thanh: $titleText")
@@ -239,7 +250,9 @@ class RingerIslandManager(
         try {
             NotificationManagerCompat.from(context).cancel(RINGER_NOTIFICATION_ID)
         } catch (_: Exception) {}
+        LiquidIslandStateBus.clear(LiquidIslandStateBus.IslandKind.RINGER)
         IdleIslandManager.setBlockerStatic("ringer", false)
+        IslandTapInterceptor.sync(context)
     }
 
     private data class Sextet(

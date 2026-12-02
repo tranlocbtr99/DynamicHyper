@@ -247,6 +247,21 @@ class IdleIslandManager(
                     shouldCancel = { shouldSuppressIdle(onLockscreen = isLocked) }
                 )
                 instance?.isShowing = true
+                val idleKind = when (style) {
+                    "weather" -> LiquidIslandStateBus.IslandKind.IDLE_WEATHER
+                    "battery_temp" -> LiquidIslandStateBus.IslandKind.IDLE_BATTERY
+                    "ram_usage" -> LiquidIslandStateBus.IslandKind.IDLE_RAM
+                    else -> LiquidIslandStateBus.IslandKind.IDLE_MINIMAL
+                }
+                LiquidIslandStateBus.publish(
+                    LiquidIslandStateBus.IslandSnapshot(
+                        kind = idleKind,
+                        title = notifTitle,
+                        subtitle = notifContent,
+                        accentHex = highlightColor
+                    )
+                )
+                IslandTapInterceptor.sync(context)
                 AppLogger.i(TAG, "Đã gửi Đảo Chờ 24/7 (style=$style, width=$effectiveWidth, isLocked=$isLocked, property=${if (isLocked) 0 else 1})")
             } catch (e: Exception) {
                 Log.e(TAG, "Error direct dispatch: ${e.message}")
