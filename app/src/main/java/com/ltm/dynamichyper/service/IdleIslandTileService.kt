@@ -32,6 +32,26 @@ class IdleIslandTileService : TileService() {
 
     override fun onClick() {
         super.onClick()
+        if (!com.ltm.dynamichyper.billing.LicenseManager.hasAccess(
+                com.ltm.dynamichyper.billing.ProFeature.HIDE_IDLE_SHADE_AND_TILE
+            )
+        ) {
+            val intent = android.content.Intent(applicationContext, com.ltm.dynamichyper.MainActivity::class.java).apply {
+                flags = android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                val pi = android.app.PendingIntent.getActivity(
+                    applicationContext, 9910, intent,
+                    android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE
+                )
+                startActivityAndCollapse(pi)
+            } else {
+                @Suppress("DEPRECATION")
+                startActivityAndCollapse(intent)
+            }
+            refreshTile()
+            return
+        }
         tileScope.launch {
             val prefs = PreferencesManager(applicationContext)
             val currentlyEnabled = prefs.isIdleIslandEnabled.first()
@@ -61,10 +81,15 @@ class IdleIslandTileService : TileService() {
             val enabled = prefs.isIdleIslandEnabled.first()
             val style = prefs.idleIslandStyle.first()
 
+            val hasPro = com.ltm.dynamichyper.billing.LicenseManager.hasAccess(
+                com.ltm.dynamichyper.billing.ProFeature.HIDE_IDLE_SHADE_AND_TILE
+            )
             tile.label = "Đảo Chờ"
-            tile.state = if (enabled) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
+            tile.state = if (hasPro && enabled) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                tile.subtitle = if (!enabled) {
+                tile.subtitle = if (!hasPro) {
+                    "Cần gói PRO"
+                } else if (!enabled) {
                     "Đang tắt"
                 } else {
                     when (style) {

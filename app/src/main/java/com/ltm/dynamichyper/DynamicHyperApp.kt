@@ -15,6 +15,7 @@ class DynamicHyperApp : Application() {
         super.onCreate()
         instance = this
         AppLogger.init(this)
+        com.ltm.dynamichyper.billing.LicenseManager.init(this)
         Log.i(TAG, "DynamicHyperApp initialized successfully")
         AppLogger.i(TAG, "DynamicHyperApp khởi động phiên bản v${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})")
 

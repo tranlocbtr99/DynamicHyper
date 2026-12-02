@@ -67,6 +67,14 @@ internal fun IslandsTabScreen(
     val isBluetoothEnabled by prefs.isBluetoothIslandEnabled.collectAsState(initial = true)
     val isPaletteColor by prefs.isPaletteColorEnabled.collectAsState(initial = true)
     val isPersistentMode by prefs.isPersistentMode.collectAsState(initial = true)
+    var showPaywall by remember { mutableStateOf(false) }
+
+    if (showPaywall) {
+        com.ltm.dynamichyper.ui.screens.PaywallDialog(
+            highlightedFeature = com.ltm.dynamichyper.billing.ProFeature.ADVANCED_ISLANDS,
+            onDismiss = { showPaywall = false }
+        )
+    }
 
     Column(
         modifier = Modifier
@@ -94,12 +102,21 @@ internal fun IslandsTabScreen(
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 LiquidBentoTile(
                     title = "Cuộc Gọi",
-                    subtitle = if (isCallEnabled) "Đang bật" else "Đã tắt",
+                    subtitle = if (isCallEnabled) "Đang bật · PRO" else "Đã tắt · PRO",
                     icon = Icons.Default.Call,
                     active = isCallEnabled,
                     accentColor = AppleGreen,
                     modifier = Modifier.weight(1f),
-                    onClick = { scope.launch { prefs.setCallIslandEnabled(!isCallEnabled) } }
+                    onClick = {
+                        if (!isCallEnabled && !com.ltm.dynamichyper.billing.LicenseManager.hasAccess(
+                                com.ltm.dynamichyper.billing.ProFeature.ADVANCED_ISLANDS
+                            )
+                        ) {
+                            showPaywall = true
+                            return@LiquidBentoTile
+                        }
+                        scope.launch { prefs.setCallIslandEnabled(!isCallEnabled) }
+                    }
                 )
                 LiquidBentoTile(
                     title = "Âm Nhạc",
@@ -123,12 +140,21 @@ internal fun IslandsTabScreen(
                 )
                 LiquidBentoTile(
                     title = "Quay Màn Hình",
-                    subtitle = if (isScreenRecording) "Đang bật" else "Đã tắt",
+                    subtitle = if (isScreenRecording) "Đang bật · PRO" else "Đã tắt · PRO",
                     icon = Icons.Default.FiberManualRecord,
                     active = isScreenRecording,
                     accentColor = CoralRed,
                     modifier = Modifier.weight(1f),
-                    onClick = { scope.launch { prefs.setScreenRecordingIslandEnabled(!isScreenRecording) } }
+                    onClick = {
+                        if (!isScreenRecording && !com.ltm.dynamichyper.billing.LicenseManager.hasAccess(
+                                com.ltm.dynamichyper.billing.ProFeature.ADVANCED_ISLANDS
+                            )
+                        ) {
+                            showPaywall = true
+                            return@LiquidBentoTile
+                        }
+                        scope.launch { prefs.setScreenRecordingIslandEnabled(!isScreenRecording) }
+                    }
                 )
             }
         }

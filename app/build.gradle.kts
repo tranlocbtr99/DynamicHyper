@@ -12,8 +12,15 @@ android {
         applicationId = "com.ltm.dynamichyper"
         minSdk = 33
         targetSdk = 37
-        versionCode = 86
-        versionName = "2.6.7-beta"
+        versionCode = 87
+        versionName = "2.7.0-beta"
+
+        val billingBaseUrl = (project.findProperty("BILLING_BASE_URL") as? String)
+            ?: "https://dynamichyper-api.tranlocbtr99.workers.dev"
+        val licensePublicKey = (project.findProperty("LICENSE_PUBLIC_KEY") as? String)
+            ?: "MCowBQYDK2VwAyEAsBstxd+gC2PmlQo6FhsnMfdC9t5VGBZWRTGJfGSOdfU="
+        buildConfigField("String", "BILLING_BASE_URL", "\"$billingBaseUrl\"")
+        buildConfigField("String", "LICENSE_PUBLIC_KEY", "\"$licensePublicKey\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

@@ -75,6 +75,14 @@ internal fun AppsTabScreen(
     var isFixCardExpanded by remember { mutableStateOf(false) }
     var isRunningBatchFix by remember { mutableStateOf(false) }
     var pushHealth by remember { mutableStateOf<NotificationFixEngine.PushHealthReport?>(null) }
+    var showPaywall by remember { mutableStateOf(false) }
+
+    if (showPaywall) {
+        com.ltm.dynamichyper.ui.screens.PaywallDialog(
+            highlightedFeature = com.ltm.dynamichyper.billing.ProFeature.NOTIFICATION_FIXER_ALL_APPS,
+            onDismiss = { showPaywall = false }
+        )
+    }
 
     LaunchedEffect(Unit) {
         withContext(Dispatchers.IO) {
@@ -288,10 +296,17 @@ internal fun AppsTabScreen(
                         HorizontalDivider(color = GlassBorderSubtle, modifier = Modifier.padding(vertical = 4.dp))
 
                         LiquidSettingRow(
-                            title = "Giữ nhịp Push (GCM Heartbeat)",
+                            title = "Giữ nhịp Push (GCM Heartbeat · PRO)",
                             subtitle = "Mặc định tắt. Bật để gửi nhịp tim nhẹ mỗi 5 phút giữ kết nối thông báo.",
                             checked = isHeartbeatEnabled,
                             onCheckedChange = { enable ->
+                                if (enable && !com.ltm.dynamichyper.billing.LicenseManager.hasAccess(
+                                        com.ltm.dynamichyper.billing.ProFeature.NOTIFICATION_FIXER_ALL_APPS
+                                    )
+                                ) {
+                                    showPaywall = true
+                                    return@LiquidSettingRow
+                                }
                                 scope.launch {
                                     prefs.setNotifFixHeartbeatEnabled(enable)
                                     if (enable) {
@@ -500,6 +515,10 @@ internal fun AppsTabScreen(
                         onToggleAppAllowed = { checked -> scope.launch { prefs.setAppAllowed(app.packageName, checked) } },
                         onToggleNotifFix = {
                             val willFix = !isNotifFixed
+                            if (willFix && !com.ltm.dynamichyper.billing.LicenseManager.canFixNotificationFor(app.packageName)) {
+                                showPaywall = true
+                                return@AppManagementItemCard
+                            }
                             scope.launch {
                                 if (ShizukuEngine.hasShizukuPermission()) {
                                     val ok = withContext(Dispatchers.IO) {

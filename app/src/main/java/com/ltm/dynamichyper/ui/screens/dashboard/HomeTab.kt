@@ -93,6 +93,9 @@ internal fun HomeTabScreen(
     var isFloatingGranted by remember { mutableStateOf(PermissionHelper.isFloatingNotificationAllowed(context)) }
     var isFeaturedGranted by remember { mutableStateOf(FocusProtocolHelper.canShowFocus(context) != false) }
     var isRestrictedAllowed by remember { mutableStateOf(PermissionHelper.isRestrictedSettingsAllowed(context)) }
+    val licenseState by com.ltm.dynamichyper.billing.LicenseManager.state.collectAsState()
+    var showPaywall by remember { mutableStateOf(false) }
+    var paywallFeature by remember { mutableStateOf<com.ltm.dynamichyper.billing.ProFeature?>(null) }
     var isBatteryIgnored by remember { mutableStateOf(PermissionHelper.isBatteryOptimizationIgnored(context)) }
     var isLockscreenOpGranted by remember { mutableStateOf(PermissionHelper.isMiuiOpAllowed(context, 10008)) }
     var isAutoStartGranted by remember { mutableStateOf(PermissionHelper.isAutoStartOrLockscreenGranted(context, isAutoStartMarked)) }
@@ -224,6 +227,78 @@ internal fun HomeTabScreen(
                 accentColor = ApplePink,
                 modifier = Modifier.weight(1f),
                 onClick = { showDonateDialog = true }
+            )
+        }
+
+        // Thẻ trạng thái bản quyền DynamicHyper PRO
+        LiquidSurface(
+            hazeState = hazeState,
+            cornerRadius = 22.dp,
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+            accentBorder = if (licenseState.isProActive) AppleGreen else OceanGlowCyan
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                    Icon(
+                        imageVector = if (licenseState.isProActive) Icons.Default.Verified else Icons.Default.WorkspacePremium,
+                        contentDescription = null,
+                        tint = if (licenseState.isProActive) AppleGreen else OceanGlowCyan,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column {
+                        Text(
+                            text = if (licenseState.isProActive) {
+                                when (licenseState.planType) {
+                                    com.ltm.dynamichyper.billing.PlanType.LIFETIME -> "DynamicHyper PRO · Trọn Đời"
+                                    else -> "${licenseState.planType.displayName} · Còn ${licenseState.remainingDays()} ngày"
+                                }
+                            } else {
+                                "Bản Miễn Phí · Nâng cấp PRO"
+                            },
+                            color = TextPrimary,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = if (licenseState.isProActive) {
+                                "Đã mở khóa toàn bộ Đảo 120fps, ẩn thẻ & Fix thông báo"
+                            } else {
+                                "Dùng thử 3 ngày · Từ 5k/tháng · Trọn đời 69k"
+                            },
+                            color = TextSecondary,
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                LiquidActionPill(
+                    text = if (licenseState.isProActive) "Quản lý" else "Mở PRO",
+                    icon = Icons.Default.Bolt,
+                    active = !licenseState.isProActive,
+                    accentColor = OceanGlowCyan,
+                    onClick = {
+                        paywallFeature = null
+                        showPaywall = true
+                    }
+                )
+            }
+        }
+
+        if (showPaywall) {
+            com.ltm.dynamichyper.ui.screens.PaywallDialog(
+                highlightedFeature = paywallFeature,
+                onDismiss = {
+                    showPaywall = false
+                    paywallFeature = null
+                }
             )
         }
 
@@ -369,12 +444,20 @@ internal fun HomeTabScreen(
 
             Spacer(modifier = Modifier.height(8.dp))
             LiquidActionPill(
-                text = "Gắn nút Đảo Chờ lên Thanh công cụ",
+                text = if (licenseState.isProActive) "Gắn nút Đảo Chờ lên Thanh công cụ" else "Ẩn thẻ & Gắn lên Thanh công cụ (PRO)",
                 icon = Icons.Default.DashboardCustomize,
                 active = false,
                 accentColor = OceanGlowCyan,
                 modifier = Modifier.fillMaxWidth(),
                 onClick = {
+                    if (!com.ltm.dynamichyper.billing.LicenseManager.hasAccess(
+                            com.ltm.dynamichyper.billing.ProFeature.HIDE_IDLE_SHADE_AND_TILE
+                        )
+                    ) {
+                        paywallFeature = com.ltm.dynamichyper.billing.ProFeature.HIDE_IDLE_SHADE_AND_TILE
+                        showPaywall = true
+                        return@LiquidActionPill
+                    }
                     try {
                         val sbm = context.getSystemService(android.app.StatusBarManager::class.java)
                         val comp = android.content.ComponentName(
@@ -424,6 +507,15 @@ internal fun HomeTabScreen(
                         selectedItem = selectedOpt,
                         labelProvider = { it.label },
                         onSelect = { opt ->
+                            val needsPro = opt.key == "weather" || opt.key == "battery_temp" || opt.key == "ram_usage"
+                            if (needsPro && !com.ltm.dynamichyper.billing.LicenseManager.hasAccess(
+                                    com.ltm.dynamichyper.billing.ProFeature.ANIMATED_IDLE_STYLES
+                                )
+                            ) {
+                                paywallFeature = com.ltm.dynamichyper.billing.ProFeature.ANIMATED_IDLE_STYLES
+                                showPaywall = true
+                                return@LiquidSegmentedBar
+                            }
                             scope.launch {
                                 prefs.setIdleIslandStyle(opt.key)
                                 IdleIslandManager.showIdleIsland(context, idleWidth, opt.key, force = true)

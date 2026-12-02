@@ -253,9 +253,13 @@ object NotificationFixEngine {
         append("echo OK")
     }
 
-    /** Bật Fix thông báo tức thì cho 1 ứng dụng cụ thể. */
+    /** Bật Fix thông báo tức thì cho 1 ứng dụng cụ thể (FREE: Messenger & Zalo; PRO: toàn bộ). */
     fun applyForPackage(context: Context, packageName: String, updateMillet: Boolean = true): Boolean {
         if (packageName.isBlank() || packageName == XMSF_PACKAGE) return false
+        if (!com.ltm.dynamichyper.billing.LicenseManager.canFixNotificationFor(packageName)) {
+            AppLogger.w(TAG, "applyForPackage($packageName) bị chặn: cần gói PRO")
+            return false
+        }
         if (!ShizukuEngine.hasShizukuPermission()) return false
         val uid = resolveUid(context, packageName)
         val (code, _) = ShizukuEngine.execCommand(buildApplySingleShell(packageName, uid))
@@ -284,7 +288,9 @@ object NotificationFixEngine {
         if (!ShizukuEngine.hasShizukuPermission()) {
             return BatchFixResult(0, packages.size, coreGmsOk = false, shizukuAvailable = false)
         }
-        val safePkgs = packages.filter { it.isNotBlank() && it != XMSF_PACKAGE }.distinct()
+        val safePkgs = packages
+            .filter { it.isNotBlank() && it != XMSF_PACKAGE && com.ltm.dynamichyper.billing.LicenseManager.canFixNotificationFor(it) }
+            .distinct()
         val coreOk = if (includeCoreGms) applyCoreGmsFix(context) else true
         var okCount = 0
         for (pkg in safePkgs) {

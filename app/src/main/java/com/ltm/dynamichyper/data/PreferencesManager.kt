@@ -69,6 +69,10 @@ class PreferencesManager(private val context: Context) {
         // Liquid Glass 2.0 Island Options (tất cả đều bật/tắt độc lập)
         val KEY_LIQUID_NOTIFICATION_STYLE = booleanPreferencesKey("liquid_notification_style")
         val KEY_ANIMATED_IDLE_EXPAND = booleanPreferencesKey("animated_idle_expand")
+
+        // DynamicHyper PRO Billing & Ed25519 Signed License
+        val KEY_LICENSE_TOKEN = stringPreferencesKey("license_signed_token")
+        val KEY_LAST_TRUSTED_TIME = longPreferencesKey("license_last_trusted_time")
     }
 
     val disabledPackages: Flow<Set<String>> = context.dataStore.data.map { it[KEY_DISABLED_PACKAGES] ?: emptySet() }
@@ -81,6 +85,20 @@ class PreferencesManager(private val context: Context) {
 
     val isLiquidNotificationStyle: Flow<Boolean> = context.dataStore.data.map { it[KEY_LIQUID_NOTIFICATION_STYLE] ?: true }
     val isAnimatedIdleExpandEnabled: Flow<Boolean> = context.dataStore.data.map { it[KEY_ANIMATED_IDLE_EXPAND] ?: true }
+
+    val licenseToken: Flow<String> = context.dataStore.data.map { it[KEY_LICENSE_TOKEN] ?: "" }
+    val lastTrustedTime: Flow<Long> = context.dataStore.data.map { it[KEY_LAST_TRUSTED_TIME] ?: 0L }
+
+    suspend fun setLicenseToken(token: String) {
+        context.dataStore.edit { it[KEY_LICENSE_TOKEN] = token }
+    }
+
+    suspend fun setLastTrustedTime(epochMs: Long) {
+        context.dataStore.edit { prefs ->
+            val current = prefs[KEY_LAST_TRUSTED_TIME] ?: 0L
+            if (epochMs > current) prefs[KEY_LAST_TRUSTED_TIME] = epochMs
+        }
+    }
 
     suspend fun setLiquidNotificationStyle(enabled: Boolean) {
         context.dataStore.edit { it[KEY_LIQUID_NOTIFICATION_STYLE] = enabled }

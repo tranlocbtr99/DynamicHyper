@@ -106,6 +106,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        com.ltm.dynamichyper.billing.LicenseManager.refreshSilently(this)
         CoroutineScope(Dispatchers.Main).launch {
             if (!prefs.isTermsAccepted.first()) return@launch
             if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {

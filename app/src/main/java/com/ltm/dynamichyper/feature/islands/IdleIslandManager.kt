@@ -131,12 +131,22 @@ class IdleIslandManager(
                 val effectiveWidth = if (width > 0) width else 10
                 val sidePad = computeMinimalSidePad(effectiveWidth)
 
+                // Bảo vệ tầng Service: 3 kiểu Đảo Chờ trực tiếp (Thời tiết / Pin / RAM) yêu cầu gói PRO
+                val hasAnimatedPro = com.ltm.dynamichyper.billing.LicenseManager.hasAccess(
+                    com.ltm.dynamichyper.billing.ProFeature.ANIMATED_IDLE_STYLES
+                )
+                val effectiveStyle = if (!hasAnimatedPro && (style == "weather" || style == "battery_temp" || style == "ram_usage")) {
+                    "minimal"
+                } else {
+                    style
+                }
+
                 val weather = WeatherManager.currentData
                 val temp = IdleIslandRenderer.getBatteryTemperature(context)
                 val ramGb = IdleIslandRenderer.getUsedRamGb(context)
 
                 // Thông tin hiển thị trên thẻ bung mở rộng (Expanded Card) và thông số ngắn bên phải viên thuốc
-                val (notifTitle, notifContent, pillRightText, highlightColor) = when (style) {
+                val (notifTitle, notifContent, pillRightText, highlightColor) = when (effectiveStyle) {
                     "weather" -> Quad(
                         "${weather.iconEmoji} ${weather.temp}°C • ${weather.condition} • ${weather.city}",
                         "Cảm giác ${weather.apparentTemp}°C • Ẩm ${weather.humidity}% • ${weather.tempMin}°–${weather.tempMax}°C",
@@ -169,19 +179,23 @@ class IdleIslandManager(
                     )
                 }
 
+                val hideShadeCard = com.ltm.dynamichyper.billing.LicenseManager.hasAccess(
+                    com.ltm.dynamichyper.billing.ProFeature.HIDE_IDLE_SHADE_AND_TILE
+                )
                 val jsonParam = buildIdleJson(
-                    style = style,
+                    style = effectiveStyle,
                     sidePad = sidePad,
                     pillRightText = pillRightText,
                     notifTitle = notifTitle,
                     notifContent = notifContent,
                     highlightColor = highlightColor,
-                    isLocked = isLocked
+                    isLocked = isLocked,
+                    showInNotificationShade = !hideShadeCard
                 )
 
-                val dotBmp = IdleIslandRenderer.renderIdleDotBitmap(context, style)
-                val smallBmp = if (style == "minimal") FocusProtocolHelper.HIDDEN_PIXEL_BITMAP else dotBmp
-                val bigWidgetBmp = IdleIslandRenderer.renderBigWidgetIcon(context, style)
+                val dotBmp = IdleIslandRenderer.renderIdleDotBitmap(context, effectiveStyle)
+                val smallBmp = if (effectiveStyle == "minimal") FocusProtocolHelper.HIDDEN_PIXEL_BITMAP else dotBmp
+                val bigWidgetBmp = IdleIslandRenderer.renderBigWidgetIcon(context, effectiveStyle)
                 val pics = mapOf(
                     PIC_IDLE_DOT to dotBmp,
                     PIC_IDLE_SMALL to smallBmp,
@@ -294,7 +308,8 @@ class IdleIslandManager(
             notifTitle: String,
             notifContent: String,
             highlightColor: String,
-            isLocked: Boolean
+            isLocked: Boolean,
+            showInNotificationShade: Boolean = true
         ): String {
             val isMinimal = style == "minimal"
             val isGreenDot = style == "green_dot"
@@ -370,7 +385,7 @@ class IdleIslandManager(
                 put("aodPic", if (isMinimal) "miui.focus.pic_$PIC_HIDDEN" else "miui.focus.pic_$PIC_IDLE_DOT")
                 put("timeout", 86400000)
                 put("enableFloat", false)
-                put("isShowNotification", false)
+                put("isShowNotification", showInNotificationShade)
                 put("islandFirstFloat", false)
                 put("reopen", true)
                 put("param_island", paramIsland)
@@ -391,7 +406,7 @@ class IdleIslandManager(
 
             return JSONObject().apply {
                 put("param_v2", paramV2)
-                put("isShowNotification", false)
+                put("isShowNotification", showInNotificationShade)
             }.toString()
         }
     }
