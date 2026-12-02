@@ -305,13 +305,14 @@ private fun FloatingLiquidExpandCard(
         modifier = Modifier
             .fillMaxWidth()
             .wrapContentHeight()
-            .padding(horizontal = 14.dp),
+            .padding(horizontal = 26.dp),
         contentAlignment = Alignment.TopCenter
     ) {
-        val cardShape = RoundedCornerShape(32.dp)
+        val cardShape = RoundedCornerShape(26.dp)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
+                .widthIn(max = 316.dp)
                 .graphicsLayer {
                     scaleX = scale
                     scaleY = scale
@@ -350,19 +351,19 @@ private fun FloatingLiquidExpandCard(
                 else -> FullBleedWeatherScene(onOpenApp = onOpenApp)
             }
 
-            // Vùng chạm rộng (84dp x 24dp) ở cạnh dưới để bấm/vuốt thu gọn dễ dàng
+            // Vùng chạm gọn ở cạnh dưới để bấm/vuốt thu gọn dễ dàng
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .size(width = 84.dp, height = 22.dp)
+                    .size(width = 76.dp, height = 18.dp)
                     .liquidPress(onClick = { dismissSmooth() }),
                 contentAlignment = Alignment.BottomCenter
             ) {
                 Box(
                     modifier = Modifier
-                        .padding(bottom = 5.dp)
-                        .width(42.dp)
-                        .height(4.dp)
+                        .padding(bottom = 4.dp)
+                        .width(34.dp)
+                        .height(3.dp)
                         .clip(CircleShape)
                         .background(Color.White.copy(alpha = 0.42f))
                 )

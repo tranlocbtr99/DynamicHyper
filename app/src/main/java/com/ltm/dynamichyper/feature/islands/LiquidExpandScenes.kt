@@ -81,7 +81,7 @@ fun FullBleedWeatherScene(onOpenApp: () -> Unit) {
     val isStorm = code >= 95
     val isSunny = code <= 2
 
-    Box(modifier = Modifier.fillMaxWidth().height(218.dp)) {
+    Box(modifier = Modifier.fillMaxWidth().height(142.dp)) {
         // Nền bầu trời hoạt ảnh toàn thẻ
         Canvas(modifier = Modifier.fillMaxSize()) {
             val w = size.width
@@ -110,19 +110,19 @@ fun FullBleedWeatherScene(onOpenApp: () -> Unit) {
                 // Tia sáng mặt trời xoay chậm sang trọng
                 for (i in 0 until 12) {
                     val ang = phase * 0.25f + i * (PI.toFloat() / 6f)
-                    val r1 = 36f
-                    val r2 = if (i % 2 == 0) 92f else 66f
+                    val r1 = 26f
+                    val r2 = if (i % 2 == 0) 64f else 46f
                     drawLine(
                         color = Color(0x55FFF3B0),
                         start = Offset(sunCenter.x + cos(ang) * r1, sunCenter.y + sin(ang) * r1),
                         end = Offset(sunCenter.x + cos(ang) * r2, sunCenter.y + sin(ang) * r2),
-                        strokeWidth = if (i % 2 == 0) 4f else 2.2f,
+                        strokeWidth = if (i % 2 == 0) 3.2f else 1.8f,
                         cap = StrokeCap.Round
                     )
                 }
                 drawCircle(
-                    brush = Brush.radialGradient(listOf(Color(0xFFFFF8D6), Color(0xFFFFD60A)), center = sunCenter, radius = 32f),
-                    radius = 32f,
+                    brush = Brush.radialGradient(listOf(Color(0xFFFFF8D6), Color(0xFFFFD60A)), center = sunCenter, radius = 22f),
+                    radius = 22f,
                     center = sunCenter
                 )
                 // Hạt bokeh ánh sáng trôi lơ lửng
@@ -182,9 +182,9 @@ fun FullBleedWeatherScene(onOpenApp: () -> Unit) {
             }
         }
 
-        // Nội dung kính nổi sang trọng
+        // Nội dung kính nổi gọn gàng
         Column(
-            modifier = Modifier.fillMaxSize().padding(18.dp),
+            modifier = Modifier.fillMaxSize().padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 14.dp),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Top) {
@@ -192,29 +192,29 @@ fun FullBleedWeatherScene(onOpenApp: () -> Unit) {
                     Text(
                         text = weather.city.uppercase(),
                         color = OceanGlowCyan.copy(alpha = 0.9f),
-                        fontSize = 11.sp,
+                        fontSize = 9.5.sp,
                         fontWeight = FontWeight.SemiBold,
-                        letterSpacing = 1.2.sp
+                        letterSpacing = 1.sp
                     )
                     Row(verticalAlignment = Alignment.Bottom) {
                         Text(
                             text = "${weather.temp}°",
                             color = Color.White,
-                            fontSize = 52.sp,
+                            fontSize = 34.sp,
                             fontWeight = FontWeight.Light,
-                            lineHeight = 54.sp
+                            lineHeight = 36.sp
                         )
-                        Spacer(modifier = Modifier.width(8.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = weather.condition,
                             color = Color.White.copy(alpha = 0.92f),
-                            fontSize = 14.sp,
+                            fontSize = 12.5.sp,
                             fontWeight = FontWeight.Medium,
-                            modifier = Modifier.padding(bottom = 10.dp)
+                            modifier = Modifier.padding(bottom = 5.dp)
                         )
                     }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     SceneCornerIcon(Icons.Default.Refresh, if (isRefreshing) OceanGlowCyan else Color.White) {
                         scope.launch {
                             isRefreshing = true
@@ -227,7 +227,7 @@ fun FullBleedWeatherScene(onOpenApp: () -> Unit) {
                 }
             }
 
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 FrostedMetricChip("Cảm giác", "${weather.apparentTemp}°C", Modifier.weight(1f))
                 FrostedMetricChip("Độ ẩm", "${weather.humidity}%", Modifier.weight(1f))
                 FrostedMetricChip("Thấp / Cao", "${weather.tempMin}°–${weather.tempMax}°", Modifier.weight(1f))
@@ -311,7 +311,7 @@ fun FullBleedBatteryOrChargingScene(
     val frontPath = remember { Path() }
     val rimPath = remember { Path() }
 
-    Box(modifier = Modifier.fillMaxWidth().height(218.dp)) {
+    Box(modifier = Modifier.fillMaxWidth().height(142.dp)) {
         // Toàn bộ thẻ là bình chứa 3 lớp sóng chất lỏng + bong bóng năng lượng
         Canvas(modifier = Modifier.fillMaxSize()) {
             val w = size.width
@@ -371,7 +371,7 @@ fun FullBleedBatteryOrChargingScene(
         }
 
         Column(
-            modifier = Modifier.fillMaxSize().padding(18.dp),
+            modifier = Modifier.fillMaxSize().padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 14.dp),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Top) {
@@ -380,34 +380,34 @@ fun FullBleedBatteryOrChargingScene(
                         text = if (isChargingMode) (snapshot?.tierName?.ifBlank { "ĐANG SẠC NĂNG LƯỢNG" } ?: "ĐANG SẠC").uppercase()
                         else "NĂNG LƯỢNG & NHIỆT ĐỘ PIN",
                         color = secondaryColor,
-                        fontSize = 11.sp,
+                        fontSize = 9.5.sp,
                         fontWeight = FontWeight.SemiBold,
-                        letterSpacing = 1.1.sp
+                        letterSpacing = 1.sp
                     )
                     Row(verticalAlignment = Alignment.Bottom) {
                         Text(
                             text = "$batteryPct%",
                             color = Color.White,
-                            fontSize = 48.sp,
+                            fontSize = 34.sp,
                             fontWeight = FontWeight.Light,
-                            lineHeight = 52.sp
+                            lineHeight = 36.sp
                         )
-                        Spacer(modifier = Modifier.width(10.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = if (isChargingMode && (snapshot?.wattage ?: 0.0) > 0.5)
                                 String.format(Locale.US, "⚡ %.1fW", snapshot!!.wattage)
                             else "${tempC}°C",
                             color = Color.White.copy(alpha = 0.92f),
-                            fontSize = 18.sp,
+                            fontSize = 15.sp,
                             fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(bottom = 8.dp)
+                            modifier = Modifier.padding(bottom = 4.dp)
                         )
                     }
                 }
                 SceneCornerIcon(Icons.AutoMirrored.Filled.OpenInNew, Color.White.copy(alpha = 0.85f), onOpenApp)
             }
 
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 FrostedMetricChip("Nhiệt độ", "${tempC}°C", Modifier.weight(1f))
                 FrostedMetricChip(
                     label = if (isChargingMode) "Đầy pin" else "Trạng thái",
@@ -465,7 +465,7 @@ fun FullBleedRamScene(onOpenApp: () -> Unit) {
     val ramAreaPath = remember { Path() }
     val ramLinePath = remember { Path() }
 
-    Box(modifier = Modifier.fillMaxWidth().height(218.dp)) {
+    Box(modifier = Modifier.fillMaxWidth().height(142.dp)) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             val w = size.width
             val h = size.height
@@ -474,17 +474,17 @@ fun FullBleedRamScene(onOpenApp: () -> Unit) {
             // Hệ vòng đồng tâm phát sáng góc phải
             val orbCenter = Offset(w * 0.80f, h * 0.34f)
             for (ring in 1..4) {
-                val r = (24f + ring * 22f) + sin(phase + ring * 0.8f) * 5f
+                val r = (16f + ring * 15f) + sin(phase + ring * 0.8f) * 3.5f
                 drawCircle(
                     color = OceanGlowCyan.copy(alpha = 0.24f / ring),
                     radius = r,
                     center = orbCenter,
-                    style = Stroke(width = 2.2f)
+                    style = Stroke(width = 1.8f)
                 )
             }
             drawCircle(
-                brush = Brush.radialGradient(listOf(OceanGlowCyan.copy(alpha = 0.55f), Color.Transparent), center = orbCenter, radius = 64f),
-                radius = 64f,
+                brush = Brush.radialGradient(listOf(OceanGlowCyan.copy(alpha = 0.55f), Color.Transparent), center = orbCenter, radius = 44f),
+                radius = 44f,
                 center = orbCenter
             )
 
@@ -515,7 +515,7 @@ fun FullBleedRamScene(onOpenApp: () -> Unit) {
         }
 
         Column(
-            modifier = Modifier.fillMaxSize().padding(18.dp),
+            modifier = Modifier.fillMaxSize().padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 14.dp),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Top) {
@@ -523,32 +523,32 @@ fun FullBleedRamScene(onOpenApp: () -> Unit) {
                     Text(
                         text = "BỘ NHỚ HỆ THỐNG (LIVE)",
                         color = OceanGlowCyan,
-                        fontSize = 11.sp,
+                        fontSize = 9.5.sp,
                         fontWeight = FontWeight.SemiBold,
-                        letterSpacing = 1.2.sp
+                        letterSpacing = 1.sp
                     )
                     Row(verticalAlignment = Alignment.Bottom) {
                         Text(
                             text = String.format(Locale.US, "%.1f GB", usedGb),
                             color = Color.White,
-                            fontSize = 42.sp,
+                            fontSize = 30.sp,
                             fontWeight = FontWeight.Light,
-                            lineHeight = 46.sp
+                            lineHeight = 34.sp
                         )
-                        Spacer(modifier = Modifier.width(8.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = "$pct%",
                             color = OceanGlowCyan,
-                            fontSize = 18.sp,
+                            fontSize = 15.sp,
                             fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(bottom = 7.dp)
+                            modifier = Modifier.padding(bottom = 4.dp)
                         )
                     }
                 }
                 SceneCornerIcon(Icons.AutoMirrored.Filled.OpenInNew, Color.White.copy(alpha = 0.85f), onOpenApp)
             }
 
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 FrostedMetricChip("Còn trống", String.format(Locale.US, "%.1f GB", (totalGb - usedGb).coerceAtLeast(0f)), Modifier.weight(1f))
                 FrostedMetricChip("Tổng RAM", String.format(Locale.US, "%.0f GB", totalGb), Modifier.weight(1f))
                 FrostedMetricChip("Tải", if (pct < 70) "Mượt mà" else if (pct < 85) "Trung bình" else "Cao", Modifier.weight(1f))
@@ -1012,14 +1012,14 @@ private fun parseAccentColor(hex: String, fallback: Color): Color = try {
 private fun FrostedMetricChip(label: String, value: String, modifier: Modifier = Modifier) {
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(12.dp))
             .background(Color.Black.copy(alpha = 0.28f))
-            .border(0.7.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(16.dp))
-            .padding(horizontal = 10.dp, vertical = 8.dp)
+            .border(0.65.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(12.dp))
+            .padding(horizontal = 8.dp, vertical = 5.dp)
     ) {
-        Text(label, color = Color.White.copy(alpha = 0.68f), fontSize = 10.sp, maxLines = 1)
-        Spacer(modifier = Modifier.height(2.dp))
-        Text(value, color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(label, color = Color.White.copy(alpha = 0.68f), fontSize = 9.sp, maxLines = 1)
+        Spacer(modifier = Modifier.height(1.dp))
+        Text(value, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -1027,13 +1027,13 @@ private fun FrostedMetricChip(label: String, value: String, modifier: Modifier =
 private fun SceneCornerIcon(icon: ImageVector, tint: Color, onClick: () -> Unit) {
     Box(
         modifier = Modifier
-            .size(34.dp)
+            .size(28.dp)
             .clip(CircleShape)
             .background(Color.Black.copy(alpha = 0.28f))
-            .border(0.75.dp, Color.White.copy(alpha = 0.25f), CircleShape)
+            .border(0.7.dp, Color.White.copy(alpha = 0.25f), CircleShape)
             .liquidPress(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        Icon(icon, null, tint = tint, modifier = Modifier.size(16.dp))
+        Icon(icon, null, tint = tint, modifier = Modifier.size(14.dp))
     }
 }
