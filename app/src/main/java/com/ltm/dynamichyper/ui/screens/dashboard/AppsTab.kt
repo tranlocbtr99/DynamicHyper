@@ -251,11 +251,11 @@ internal fun AppsTabScreen(
                             onCheckedChange = { enable ->
                                 scope.launch {
                                     isRunningBatchFix = true
-                                    val ok = withContext(Dispatchers.IO) {
-                                        if (enable) NotificationFixEngine.applyCoreGmsFix(context)
-                                        else NotificationFixEngine.revertCoreGmsFix(context)
+                                    val res = withContext(Dispatchers.IO) {
+                                        if (enable) NotificationFixEngine.applyCoreGmsFixDetailed(context)
+                                        else NotificationFixEngine.revertCoreGmsFixDetailed(context)
                                     }
-                                    if (ok) {
+                                    if (res.ok) {
                                         prefs.setNotifFixCoreGmsEnabled(enable)
                                         pushHealth = withContext(Dispatchers.IO) {
                                             NotificationFixEngine.checkPushHealth(context)
@@ -266,7 +266,19 @@ internal fun AppsTabScreen(
                                             Toast.LENGTH_SHORT
                                         ).show()
                                     } else {
-                                        Toast.makeText(context, "Vui lòng bật Shizuku để thực hiện", Toast.LENGTH_SHORT).show()
+                                        when (res.shizukuStatus) {
+                                            ShizukuEngine.ShizukuStatus.NO_PERMISSION -> {
+                                                ShizukuEngine.requestShizukuPermission()
+                                                Toast.makeText(context, "Vui lòng bấm 'Cho phép' trên hộp thoại Shizuku rồi gạt lại!", Toast.LENGTH_LONG).show()
+                                            }
+                                            ShizukuEngine.ShizukuStatus.NOT_RUNNING -> {
+                                                ShizukuEngine.openShizukuApp(context)
+                                                Toast.makeText(context, "Shizuku chưa kết nối — hãy mở Shizuku để khởi động", Toast.LENGTH_LONG).show()
+                                            }
+                                            ShizukuEngine.ShizukuStatus.READY -> {
+                                                Toast.makeText(context, "Lỗi lệnh shell: ${res.detail}", Toast.LENGTH_LONG).show()
+                                            }
+                                        }
                                     }
                                     isRunningBatchFix = false
                                 }

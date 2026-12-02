@@ -78,6 +78,20 @@
                 android:value="dynamic_hyper_keep_alive" />
         </service>
 
+        <!-- Lightweight Accessibility Overlay Service (NO screen reading) for true 1-Tap above Status Bar -->
+        <service
+            android:name=".service.IslandOverlayAccessibilityService"
+            android:exported="false"
+            android:label="Dynamic Hyper • Bung Đảo 1-Chạm"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/accessibility_island_overlay" />
+        </service>
+
         <!-- Keep-Alive Receiver for Instant Rebind on Screen Unlock & Power -->
         <receiver
             android:name=".service.KeepAliveReceiver"

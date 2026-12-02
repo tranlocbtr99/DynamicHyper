@@ -36,6 +36,32 @@ object ShizukuEngine {
         postedActiveIds.remove(id)
     }
 
+    enum class ShizukuStatus {
+        READY,
+        NO_PERMISSION,
+        NOT_RUNNING
+    }
+
+    fun getShizukuStatus(): ShizukuStatus {
+        if (!isShizukuAvailable()) return ShizukuStatus.NOT_RUNNING
+        return if (hasShizukuPermission()) ShizukuStatus.READY else ShizukuStatus.NO_PERMISSION
+    }
+
+    fun openShizukuApp(context: Context): Boolean {
+        return try {
+            val intent = context.packageManager.getLaunchIntentForPackage("moe.shizuku.privileged.api")
+            if (intent != null) {
+                intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                context.startActivity(intent)
+                true
+            } else {
+                false
+            }
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
     fun isShizukuAvailable(): Boolean {
         return try {
             Shizuku.pingBinder()
@@ -131,7 +157,7 @@ object ShizukuEngine {
      * do đó BẮT BUỘC phải dùng `getDeclaredMethod("newProcess", ...)` với `isAccessible = true`
      * (thay vì `getMethod` vốn chỉ tìm hàm public và gây lỗi NoSuchMethodException trên Android 17).
      */
-    fun execCommand(command: String): Pair<Int, String> {
+    fun execCommand(command: String, timeoutSeconds: Long = 8L): Pair<Int, String> {
         return try {
             val method = try {
                 Shizuku::class.java.getDeclaredMethod(
@@ -149,7 +175,7 @@ object ShizukuEngine {
                 )
             }
             method.isAccessible = true
-            // Gộp stderr vào stdout (2>&1) và áp timeout 8s để tuyệt đối không bị deadlock pipe hay treo vô hạn
+            // Gộp stderr vào stdout (2>&1) và áp timeout linh hoạt để tuyệt đối không bị treo vô hạn
             val process = method.invoke(null, arrayOf("sh", "-c", "$command 2>&1"), null, null) as Process
             val output = StringBuilder()
             val readerThread = Thread {
@@ -163,21 +189,22 @@ object ShizukuEngine {
                 } catch (_: Throwable) {}
             }
             readerThread.start()
-            val finished = process.waitFor(8, java.util.concurrent.TimeUnit.SECONDS)
+            val finished = process.waitFor(timeoutSeconds, java.util.concurrent.TimeUnit.SECONDS)
             if (!finished) {
                 process.destroyForcibly()
-                readerThread.join(500)
-                Log.w(TAG, "Shell command timed out (8s): $command")
+                readerThread.join(400)
+                Log.w(TAG, "Shell command timed out (${timeoutSeconds}s): $command")
                 return Pair(-1, "Command timed out")
             }
-            readerThread.join(1000)
+            readerThread.join(800)
             val exitCode = process.exitValue()
             process.destroy()
             Pair(exitCode, output.toString().trim())
         } catch (e: Throwable) {
             val rootCause = (e as? java.lang.reflect.InvocationTargetException)?.targetException ?: e
             Log.e(TAG, "Failed to exec: $command", rootCause)
-            Pair(-1, rootCause.message ?: e.javaClass.simpleName)
+            AppLogger.e(TAG, "execCommand lỗi (${rootCause.javaClass.simpleName}): ${rootCause.message}")
+            Pair(-1, rootCause.message ?: rootCause.javaClass.simpleName)
         }
     }
 

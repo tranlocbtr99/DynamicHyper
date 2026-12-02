@@ -178,16 +178,53 @@ internal fun HomeTabScreen(
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 HeaderGlassCircleButton(
-                    icon = Icons.Default.BugReport,
-                    tint = TextPrimary,
-                    onClick = { showDiagnosticDialog = true }
-                )
-                HeaderGlassCircleButton(
                     icon = Icons.Default.MoreHoriz,
                     tint = OceanGlowCyan,
                     onClick = { showMoreSheet = true }
                 )
             }
+        }
+
+        // Thanh Tiện Ích Nhanh Kính Lỏng: Nhật Ký • OTA • Ủng Hộ ♥ (luôn hiển thị ngay ngoài Trang Chủ)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            LiquidActionPill(
+                text = "Nhật Ký",
+                icon = Icons.Default.BugReport,
+                active = false,
+                accentColor = OceanGlowCyan,
+                modifier = Modifier.weight(1f),
+                onClick = { showDiagnosticDialog = true }
+            )
+            LiquidActionPill(
+                text = if (isCheckingUpdate) "Đang tìm..." else "OTA",
+                icon = Icons.Default.CloudSync,
+                active = false,
+                accentColor = OceanGlowPrimary,
+                modifier = Modifier.weight(1f),
+                onClick = {
+                    scope.launch {
+                        isCheckingUpdate = true
+                        val update = OtaUpdateManager.checkUpdate(context)
+                        isCheckingUpdate = false
+                        if (update != null && update.hasUpdate) {
+                            updateInfoState = update
+                        } else {
+                            Toast.makeText(context, "Đang dùng bản mới nhất ($currentVersion)!", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+            )
+            LiquidActionPill(
+                text = "Ủng Hộ",
+                icon = Icons.Default.Favorite,
+                active = true,
+                accentColor = ApplePink,
+                modifier = Modifier.weight(1f),
+                onClick = { showDonateDialog = true }
+            )
         }
 
         // 2. Interactive Live Island Stage (Hero Centerpiece)
@@ -419,11 +456,11 @@ internal fun HomeTabScreen(
                     HorizontalDivider(color = GlassBorderSubtle)
                     Spacer(modifier = Modifier.height(4.dp))
 
-                    val hasOverlay = PermissionHelper.isOverlayGranted(context)
+                    val isA11yRunning = com.ltm.dynamichyper.service.IslandOverlayAccessibilityService.isRunning()
                     LiquidSettingRow(
                         title = "Thẻ bung hoạt ảnh toàn thẻ (1-Chạm)",
-                        subtitle = if (hasOverlay) "Đang bật bung 1-Chạm ✓ cho Thời tiết, Pin, RAM, Nhạc, Tin nhắn, Sạc..."
-                        else "Cấp quyền Hiển thị trên ứng dụng khác để chạm 1 lần bung thẳng thẻ hoạt ảnh",
+                        subtitle = if (isA11yRunning) "Đang bật bung 1-Chạm trên Status Bar ✓ (Thời tiết, Pin, RAM, Nhạc, Tin nhắn...)"
+                        else "Bật Trợ năng siêu nhẹ (không đọc màn hình) để chạm 1 lần bung thẳng thẻ hoạt ảnh",
                         checked = isAnimatedIdleExpand,
                         onCheckedChange = { enabled ->
                             scope.launch {
@@ -433,22 +470,26 @@ internal fun HomeTabScreen(
                             }
                         }
                     )
-                    if (isAnimatedIdleExpand && !hasOverlay) {
+                    if (isAnimatedIdleExpand && !isA11yRunning) {
                         Spacer(modifier = Modifier.height(8.dp))
                         LiquidActionPill(
-                            text = "Cấp quyền Bung 1-Chạm (Hiển thị trên ứng dụng khác)",
-                            icon = Icons.Default.Layers,
+                            text = "Bật Trợ Năng Bung 1-Chạm (Trên Status Bar)",
+                            icon = Icons.Default.TouchApp,
                             active = true,
                             accentColor = OceanGlowPrimary,
                             modifier = Modifier.fillMaxWidth(),
                             onClick = {
                                 try {
                                     context.startActivity(
-                                        Intent(
-                                            android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                                            android.net.Uri.parse("package:${context.packageName}")
-                                        ).apply { flags = Intent.FLAG_ACTIVITY_NEW_TASK }
+                                        Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
+                                            flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                                        }
                                     )
+                                    Toast.makeText(
+                                        context,
+                                        "Chọn 'Ứng dụng đã tải xuống' → bật 'Dynamic Hyper • Bung Đảo 1-Chạm'",
+                                        Toast.LENGTH_LONG
+                                    ).show()
                                 } catch (_: Throwable) {}
                             }
                         )
@@ -487,19 +528,31 @@ internal fun HomeTabScreen(
                         onCheckedChange = { enable ->
                             scope.launch {
                                 isTogglingCoreGms = true
-                                val ok = withContext(Dispatchers.IO) {
-                                    if (enable) NotificationFixEngine.applyCoreGmsFix(context)
-                                    else NotificationFixEngine.revertCoreGmsFix(context)
+                                val res = withContext(Dispatchers.IO) {
+                                    if (enable) NotificationFixEngine.applyCoreGmsFixDetailed(context)
+                                    else NotificationFixEngine.revertCoreGmsFixDetailed(context)
                                 }
-                                if (ok) {
+                                if (res.ok) {
                                     prefs.setNotifFixCoreGmsEnabled(enable)
                                     Toast.makeText(
                                         context,
-                                        if (enable) "Đã bật Core GMS Fix" else "Đã tắt & hoàn tác Core GMS về mặc định",
+                                        if (enable) "Đã bật Core GMS Fix HyperOS" else "Đã tắt & hoàn tác Core GMS về mặc định",
                                         Toast.LENGTH_SHORT
                                     ).show()
                                 } else {
-                                    Toast.makeText(context, "Cần bật Shizuku để thực hiện", Toast.LENGTH_SHORT).show()
+                                    when (res.shizukuStatus) {
+                                        ShizukuEngine.ShizukuStatus.NO_PERMISSION -> {
+                                            ShizukuEngine.requestShizukuPermission()
+                                            Toast.makeText(context, "Vui lòng bấm 'Cho phép' trên hộp thoại Shizuku rồi gạt lại!", Toast.LENGTH_LONG).show()
+                                        }
+                                        ShizukuEngine.ShizukuStatus.NOT_RUNNING -> {
+                                            ShizukuEngine.openShizukuApp(context)
+                                            Toast.makeText(context, "Shizuku chưa kết nối — hãy mở Shizuku để khởi động", Toast.LENGTH_LONG).show()
+                                        }
+                                        ShizukuEngine.ShizukuStatus.READY -> {
+                                            Toast.makeText(context, "Lỗi lệnh shell: ${res.detail}", Toast.LENGTH_LONG).show()
+                                        }
+                                    }
                                 }
                                 isTogglingCoreGms = false
                             }

@@ -152,45 +152,73 @@ object NotificationFixEngine {
         return writeMilletList(updated)
     }
 
+    data class FixResult(
+        val ok: Boolean,
+        val shizukuStatus: ShizukuEngine.ShizukuStatus,
+        val detail: String = ""
+    )
+
+    /**
+     * Bật Core GMS Fix: tách riêng `dumpsys greezer` (timeout 3s) khỏi các lệnh chuẩn để không bao giờ bị treo.
+     */
+    fun applyCoreGmsFixDetailed(context: Context): FixResult {
+        val st = ShizukuEngine.getShizukuStatus()
+        if (st != ShizukuEngine.ShizukuStatus.READY) {
+            return FixResult(false, st, if (st == ShizukuEngine.ShizukuStatus.NO_PERMISSION) "Chưa cấp quyền Shizuku cho Dynamic Hyper" else "Shizuku chưa chạy")
+        }
+        val selfPkg = context.packageName
+        // 1. Lệnh chuẩn Android (rất nhanh, luôn hỗ trợ)
+        val coreCmd = "dumpsys deviceidle whitelist +$GMS_PACKAGE >/dev/null 2>&1; " +
+            "am set-standby-bucket $GMS_PACKAGE active >/dev/null 2>&1; " +
+            "dumpsys deviceidle whitelist +$selfPkg >/dev/null 2>&1; " +
+            "echo OK"
+        val (coreCode, coreOut) = ShizukuEngine.execCommand(coreCmd, timeoutSeconds = 5L)
+
+        // 2. Lệnh HyperOS Greezer (chạy riêng với timeout 3s để không bao giờ làm hỏng lệnh chuẩn)
+        ShizukuEngine.execCommand(
+            "dumpsys greezer IM GMS disable >/dev/null 2>&1; " +
+                "dumpsys greezer LM add $GMS_PACKAGE >/dev/null 2>&1; " +
+                "dumpsys greezer LM add $selfPkg >/dev/null 2>&1; echo OK",
+            timeoutSeconds = 3L
+        )
+
+        // 3. Cập nhật MILLET_NO_RESTRICT_APP
+        val milletOk = addToMilletNoRestrict(listOf(GMS_PACKAGE, selfPkg))
+        val ok = coreCode == 0 || milletOk
+        AppLogger.i(TAG, "applyCoreGmsFixDetailed: ok=$ok (core=$coreCode, millet=$milletOk, out=${coreOut.take(80)})")
+        return FixResult(ok, st, if (ok) "OK" else coreOut.ifBlank { "Lỗi thực thi shell (code=$coreCode)" })
+    }
+
+    /**
+     * Tắt / Hoàn tác Core GMS Fix về mặc định của hệ thống.
+     */
+    fun revertCoreGmsFixDetailed(context: Context): FixResult {
+        val st = ShizukuEngine.getShizukuStatus()
+        if (st != ShizukuEngine.ShizukuStatus.READY) {
+            return FixResult(false, st, if (st == ShizukuEngine.ShizukuStatus.NO_PERMISSION) "Chưa cấp quyền Shizuku cho Dynamic Hyper" else "Shizuku chưa chạy")
+        }
+        val (coreCode, coreOut) = ShizukuEngine.execCommand(
+            "dumpsys deviceidle whitelist -$GMS_PACKAGE >/dev/null 2>&1; " +
+                "am set-standby-bucket $GMS_PACKAGE working_set >/dev/null 2>&1; echo OK",
+            timeoutSeconds = 5L
+        )
+        ShizukuEngine.execCommand("dumpsys greezer IM GMS enable >/dev/null 2>&1; echo OK", timeoutSeconds = 3L)
+        val milletOk = removeFromMilletNoRestrict(listOf(GMS_PACKAGE))
+        val ok = coreCode == 0 || milletOk
+        AppLogger.i(TAG, "revertCoreGmsFixDetailed: ok=$ok (core=$coreCode, millet=$milletOk)")
+        return FixResult(ok, st, if (ok) "OK" else coreOut.ifBlank { "Lỗi thực thi shell (code=$coreCode)" })
+    }
+
     /**
      * Bật Core GMS Fix: miễn trừ Google Play Services & DynamicHyper khỏi HyperOS Greezer/Millet/Doze.
      */
-    fun applyCoreGmsFix(context: Context): Boolean {
-        if (!ShizukuEngine.hasShizukuPermission()) return false
-        val selfPkg = context.packageName
-        val cmd = buildString {
-            append("dumpsys greezer IM GMS disable >/dev/null 2>&1; ")
-            append("dumpsys greezer LM add $GMS_PACKAGE >/dev/null 2>&1; ")
-            append("dumpsys greezer LM add $selfPkg >/dev/null 2>&1; ")
-            append("dumpsys deviceidle whitelist +$GMS_PACKAGE >/dev/null 2>&1; ")
-            append("am set-standby-bucket $GMS_PACKAGE active >/dev/null 2>&1; ")
-            append("echo OK")
-        }
-        val (code, _) = ShizukuEngine.execCommand(cmd)
-        val milletOk = addToMilletNoRestrict(listOf(GMS_PACKAGE, selfPkg))
-        val ok = code == 0 || milletOk
-        AppLogger.i(TAG, "applyCoreGmsFix: ok=$ok (shell=$code, millet=$milletOk)")
-        return ok
-    }
+    fun applyCoreGmsFix(context: Context): Boolean = applyCoreGmsFixDetailed(context).ok
 
     /**
      * Tắt / Hoàn tác Core GMS Fix: khôi phục Greezer/Doze/Millet mặc định cho GMS
      * (vẫn giữ DynamicHyper trong danh sách bảo vệ riêng của app).
      */
-    fun revertCoreGmsFix(context: Context): Boolean {
-        if (!ShizukuEngine.hasShizukuPermission()) return false
-        val cmd = buildString {
-            append("dumpsys greezer IM GMS enable >/dev/null 2>&1; ")
-            append("dumpsys deviceidle whitelist -$GMS_PACKAGE >/dev/null 2>&1; ")
-            append("am set-standby-bucket $GMS_PACKAGE working_set >/dev/null 2>&1; ")
-            append("echo OK")
-        }
-        val (code, _) = ShizukuEngine.execCommand(cmd)
-        val milletOk = removeFromMilletNoRestrict(listOf(GMS_PACKAGE))
-        val ok = code == 0 || milletOk
-        AppLogger.i(TAG, "revertCoreGmsFix: ok=$ok (shell=$code, millet=$milletOk)")
-        return ok
-    }
+    fun revertCoreGmsFix(context: Context): Boolean = revertCoreGmsFixDetailed(context).ok
 
     private fun resolveUid(context: Context, packageName: String): Int {
         return try {

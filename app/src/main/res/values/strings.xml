@@ -1,6 +1,7 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
     <string name="app_name">Dynamic Hyper</string>
     <string name="service_name">Dynamic Hyper Focus Service</string>
+    <string name="accessibility_island_desc">Chỉ dùng để tạo vùng chạm trên thanh trạng thái giúp nhấn 1 lần bung thẳng thẻ hoạt ảnh Đảo Động. Không đọc bất kỳ nội dung màn hình nào.</string>
 
     <!-- Liquid Glass UI Strings -->
     <string name="dashboard_title">Dynamic Hyper</string>
