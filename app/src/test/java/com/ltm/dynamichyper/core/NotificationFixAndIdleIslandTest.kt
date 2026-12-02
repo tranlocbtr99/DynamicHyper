@@ -1,6 +1,7 @@
 package com.ltm.dynamichyper.core
 
 import com.ltm.dynamichyper.feature.islands.IdleIslandManager
+import com.ltm.dynamichyper.service.DynamicNotificationService
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -35,5 +36,21 @@ class NotificationFixAndIdleIslandTest {
         )
         assertEquals("com.existing.app", updated)
         assertTrue(NotificationFixEngine.parseMilletList("null").isEmpty())
+    }
+
+    @Test
+    fun normalizeConversationKey_stripsUnreadCountsAcrossMessagingApps() {
+        assertEquals("Minh Anh", DynamicNotificationService.normalizeConversationKey("Minh Anh (2 tin nhắn)"))
+        assertEquals("Minh Anh", DynamicNotificationService.normalizeConversationKey("Minh Anh (3 new messages)"))
+        assertEquals("Nhóm Dev", DynamicNotificationService.normalizeConversationKey("Nhóm Dev [5]"))
+        assertEquals("Zalo OA", DynamicNotificationService.normalizeConversationKey("  Zalo   OA  "))
+    }
+
+    @Test
+    fun mergeRecentMessages_keepsLastFiveUniqueLines() {
+        val deque = java.util.ArrayDeque<String>()
+        DynamicNotificationService.mergeRecentMessages(deque, listOf("Tin 1", "Tin 2", "Tin 2"))
+        val result = DynamicNotificationService.mergeRecentMessages(deque, listOf("Tin 3", "Tin 4", "Tin 5", "Tin 6"))
+        assertEquals(listOf("Tin 2", "Tin 3", "Tin 4", "Tin 5", "Tin 6"), result)
     }
 }

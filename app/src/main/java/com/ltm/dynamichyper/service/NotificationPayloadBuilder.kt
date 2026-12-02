@@ -47,6 +47,15 @@ object NotificationPayloadBuilder {
         val notif = sbn.notification
         val appLabel = getAppLabel(context, sbn.packageName)
         val cleanText = stripDuplicateSenderPrefix(title, text)
+        val cleanedHistory = inboxLines
+            .map { stripDuplicateSenderPrefix(title, it) }
+            .filter { it.isNotBlank() }
+            .takeLast(5)
+        val expandedContent = if (cleanedHistory.size > 1) {
+            cleanedHistory.joinToString("\n")
+        } else {
+            cleanText
+        }
         val otpCode = if (!isMedia && !isAlarm) SmartActionsExtractor.findOtpCode("$title $cleanText") else null
         val moneyPill = if (!isMedia && !isAlarm && otpCode == null) extractCompactMoney("$title $cleanText") else null
 
@@ -173,11 +182,11 @@ object NotificationPayloadBuilder {
                     put("pic", "miui.focus.pic_$picKey")
                 })
                 put("title", title)
-                put("content", cleanText)
+                put("content", expandedContent)
             })
             put("iconTextInfo", JSONObject().apply {
                 put("title", title)
-                put("content", cleanText)
+                put("content", expandedContent)
             })
             if (textButtonsArray.length() > 0) {
                 put("textButton", textButtonsArray)
@@ -236,7 +245,7 @@ object NotificationPayloadBuilder {
             keepIslandOnLockscreen = isAlarm || isNewMessage,
             notificationId = dynamicIslandId,
             subText = appLabel,
-            inboxLines = inboxLines,
+            inboxLines = cleanedHistory,
             deleteIntent = deletePendingIntent
         )
     }
@@ -301,9 +310,13 @@ object NotificationPayloadBuilder {
             .setVisibility(androidx.core.app.NotificationCompat.VISIBILITY_PUBLIC)
             .setGroup("dh_shade_$dynamicIslandId")
 
-        if (inboxLines.size > 1) {
+        val cleanedShadeLines = inboxLines
+            .map { stripDuplicateSenderPrefix(title, it) }
+            .filter { it.isNotBlank() }
+            .takeLast(5)
+        if (cleanedShadeLines.size > 1) {
             val inbox = androidx.core.app.NotificationCompat.InboxStyle().setBigContentTitle(title)
-            inboxLines.forEach { inbox.addLine(it) }
+            cleanedShadeLines.forEach { inbox.addLine(it) }
             inbox.setSummaryText(appLabel)
             builder.setStyle(inbox)
         } else if (cleanText.length > 48) {

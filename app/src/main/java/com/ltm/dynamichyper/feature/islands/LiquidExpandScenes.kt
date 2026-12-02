@@ -42,9 +42,11 @@ import com.ltm.dynamichyper.feature.weather.WeatherManager
 import com.ltm.dynamichyper.ui.liquid.LiquidActionPill
 import com.ltm.dynamichyper.ui.liquid.liquidPress
 import com.ltm.dynamichyper.ui.theme.*
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.cos
@@ -251,18 +253,27 @@ fun FullBleedBatteryOrChargingScene(
     var sohText by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(Unit) {
-        sohText = try {
-            Settings.Secure.getString(context.contentResolver, "pc_sec_user0_ui_soh")?.takeIf { it.isNotBlank() }
-        } catch (_: Throwable) { null }
+        sohText = withContext(Dispatchers.IO) {
+            try {
+                Settings.Secure.getString(context.contentResolver, "pc_sec_user0_ui_soh")?.takeIf { it.isNotBlank() }
+            } catch (_: Throwable) { null }
+        }
         while (isActive) {
-            val sticky = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-            val lvl = sticky?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
-            val scale = sticky?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
-            if (lvl >= 0 && scale > 0) batteryPct = (lvl * 100 / scale).coerceIn(0, 100)
-            val status = sticky?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
-            isCharging = isChargingMode || status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL
-            tempC = IdleIslandRenderer.getBatteryTemperature(context)
-            powerSummary = IdleIslandRenderer.getBatteryPowerSummary(context)
+            val snap = withContext(Dispatchers.IO) {
+                val sticky = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+                val lvl = sticky?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+                val scale = sticky?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
+                val pctVal = if (lvl >= 0 && scale > 0) (lvl * 100 / scale).coerceIn(0, 100) else batteryPct
+                val status = sticky?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
+                val chargingVal = isChargingMode || status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL
+                val tVal = IdleIslandRenderer.getBatteryTemperature(context)
+                val pSummary = IdleIslandRenderer.getBatteryPowerSummary(context)
+                Triple(pctVal, chargingVal, tVal to pSummary)
+            }
+            batteryPct = snap.first
+            isCharging = snap.second
+            tempC = snap.third.first
+            powerSummary = snap.third.second
             delay(1500)
         }
     }
@@ -295,6 +306,11 @@ fun FullBleedBatteryOrChargingScene(
         label = "chamberBubbles"
     )
 
+    val waveBackPath = remember { Path() }
+    val waveMidPath = remember { Path() }
+    val frontPath = remember { Path() }
+    val rimPath = remember { Path() }
+
     Box(modifier = Modifier.fillMaxWidth().height(218.dp)) {
         // Toàn bộ thẻ là bình chứa 3 lớp sóng chất lỏng + bong bóng năng lượng
         Canvas(modifier = Modifier.fillMaxSize()) {
@@ -306,19 +322,21 @@ fun FullBleedBatteryOrChargingScene(
             val baseY = h * (1f - fillRatio)
 
             // Lớp sóng 3 (sâu nhất)
-            drawWaveLayer(w, h, baseY - 6f, wavePhase * 0.8f + 2.4f, 0.014f, 11f, secondaryColor.copy(alpha = 0.22f))
+            drawWaveLayer(w, h, baseY - 6f, wavePhase * 0.8f + 2.4f, 0.014f, 11f, secondaryColor.copy(alpha = 0.22f), waveBackPath)
             // Lớp sóng 2 (giữa)
-            drawWaveLayer(w, h, baseY, wavePhase + 1.1f, 0.019f, 9f, primaryColor.copy(alpha = 0.36f))
+            drawWaveLayer(w, h, baseY, wavePhase + 1.1f, 0.019f, 9f, primaryColor.copy(alpha = 0.36f), waveMidPath)
             // Lớp sóng 1 (chính, chuyển sắc rực rỡ)
-            val frontPath = Path().apply {
-                moveTo(0f, h)
-                for (x in 0..w.toInt() step 6) {
-                    val y = baseY + sin(wavePhase * 1.2f + x * 0.022f) * 8f
-                    lineTo(x.toFloat(), y)
-                }
-                lineTo(w, h)
-                close()
+            frontPath.reset()
+            frontPath.moveTo(0f, h)
+            val stepPx = 12
+            var x = 0
+            while (x <= w.toInt()) {
+                val y = baseY + sin(wavePhase * 1.2f + x * 0.022f) * 8f
+                frontPath.lineTo(x.toFloat(), y)
+                x += stepPx
             }
+            frontPath.lineTo(w, h)
+            frontPath.close()
             drawPath(
                 frontPath,
                 Brush.verticalGradient(
@@ -328,11 +346,12 @@ fun FullBleedBatteryOrChargingScene(
                 )
             )
             // Viền phản sáng bạc dọc đỉnh sóng (Meniscus Highlight)
-            val rimPath = Path().apply {
-                for (x in 0..w.toInt() step 6) {
-                    val y = baseY + sin(wavePhase * 1.2f + x * 0.022f) * 8f
-                    if (x == 0) moveTo(0f, y) else lineTo(x.toFloat(), y)
-                }
+            rimPath.reset()
+            x = 0
+            while (x <= w.toInt()) {
+                val y = baseY + sin(wavePhase * 1.2f + x * 0.022f) * 8f
+                if (x == 0) rimPath.moveTo(0f, y) else rimPath.lineTo(x.toFloat(), y)
+                x += stepPx
             }
             drawPath(rimPath, Color.White.copy(alpha = 0.45f), style = Stroke(width = 2.2f))
 
@@ -416,10 +435,15 @@ fun FullBleedRamScene(onOpenApp: () -> Unit) {
         val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
         while (isActive) {
             if (am != null) {
-                val mi = ActivityManager.MemoryInfo()
-                am.getMemoryInfo(mi)
-                totalGb = (mi.totalMem / (1024f * 1024f * 1024f)).coerceAtLeast(1f)
-                usedGb = ((mi.totalMem - mi.availMem) / (1024f * 1024f * 1024f)).coerceIn(0f, totalGb)
+                val (tGb, uGb) = withContext(Dispatchers.IO) {
+                    val mi = ActivityManager.MemoryInfo()
+                    am.getMemoryInfo(mi)
+                    val total = (mi.totalMem / (1024f * 1024f * 1024f)).coerceAtLeast(1f)
+                    val used = ((mi.totalMem - mi.availMem) / (1024f * 1024f * 1024f)).coerceIn(0f, total)
+                    total to used
+                }
+                totalGb = tGb
+                usedGb = uGb
                 val r = (usedGb / totalGb).coerceIn(0.08f, 0.96f)
                 if (history.size >= 16) history.removeAt(0)
                 history.add(r)
@@ -962,16 +986,18 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawWaveLayer(
     phase: Float,
     freq: Float,
     amp: Float,
-    color: Color
+    color: Color,
+    path: Path = Path()
 ) {
-    val path = Path().apply {
-        moveTo(0f, h)
-        for (x in 0..w.toInt() step 8) {
-            lineTo(x.toFloat(), baseY + sin(phase + x * freq) * amp)
-        }
-        lineTo(w, h)
-        close()
+    path.reset()
+    path.moveTo(0f, h)
+    var x = 0
+    while (x <= w.toInt()) {
+        path.lineTo(x.toFloat(), baseY + sin(phase + x * freq) * amp)
+        x += 12
     }
+    path.lineTo(w, h)
+    path.close()
     drawPath(path, color)
 }
 

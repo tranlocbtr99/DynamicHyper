@@ -92,6 +92,7 @@ class IdleIslandManager(
                 com.ltm.dynamichyper.core.IslandProbe.cancelTrack(IDLE_ISLAND_ID)
                 ShizukuEngine.clearPostedActiveId(IDLE_ISLAND_ID)
                 NotificationManagerCompat.from(context).cancel(IDLE_ISLAND_ID)
+                com.ltm.dynamichyper.service.IdleIslandTileService.requestTileUpdate(context)
             } catch (e: Exception) {
                 Log.e(TAG, "Error hiding idle island: ${e.message}")
             }
@@ -369,7 +370,7 @@ class IdleIslandManager(
                 put("aodPic", if (isMinimal) "miui.focus.pic_$PIC_HIDDEN" else "miui.focus.pic_$PIC_IDLE_DOT")
                 put("timeout", 86400000)
                 put("enableFloat", false)
-                put("isShowNotification", true)
+                put("isShowNotification", false)
                 put("islandFirstFloat", false)
                 put("reopen", true)
                 put("param_island", paramIsland)
@@ -390,7 +391,7 @@ class IdleIslandManager(
 
             return JSONObject().apply {
                 put("param_v2", paramV2)
-                put("isShowNotification", true)
+                put("isShowNotification", false)
             }.toString()
         }
     }

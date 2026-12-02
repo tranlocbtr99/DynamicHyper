@@ -352,7 +352,7 @@ internal fun HomeTabScreen(
         LiquidSurface(hazeState = hazeState) {
             LiquidSettingRow(
                 title = "Hiển thị Đảo Chờ",
-                subtitle = "Giữ viên thuốc gọn đẹp quanh nốt ruồi khi không có thông báo",
+                subtitle = "Ẩn thẻ trên thanh thông báo, chỉ giữ viên thuốc gọn quanh nốt ruồi",
                 checked = isIdleEnabled,
                 onCheckedChange = { checked ->
                     scope.launch {
@@ -362,6 +362,51 @@ internal fun HomeTabScreen(
                         } else {
                             IdleIslandManager.hideIdleIsland(context)
                         }
+                        com.ltm.dynamichyper.service.IdleIslandTileService.requestTileUpdate(context)
+                    }
+                }
+            )
+
+            Spacer(modifier = Modifier.height(8.dp))
+            LiquidActionPill(
+                text = "Gắn nút Đảo Chờ lên Thanh công cụ",
+                icon = Icons.Default.DashboardCustomize,
+                active = false,
+                accentColor = OceanGlowCyan,
+                modifier = Modifier.fillMaxWidth(),
+                onClick = {
+                    try {
+                        val sbm = context.getSystemService(android.app.StatusBarManager::class.java)
+                        val comp = android.content.ComponentName(
+                            context,
+                            com.ltm.dynamichyper.service.IdleIslandTileService::class.java
+                        )
+                        val icon = android.graphics.drawable.Icon.createWithResource(
+                            context,
+                            com.ltm.dynamichyper.R.drawable.ic_stat_dynamic_hyper
+                        )
+                        sbm?.requestAddTileService(
+                            comp,
+                            "Đảo Chờ",
+                            icon,
+                            context.mainExecutor
+                        ) { result ->
+                            val msg = when (result) {
+                                android.app.StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED ->
+                                    "Đã gắn nút Đảo Chờ lên Thanh công cụ!"
+                                android.app.StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED ->
+                                    "Nút Đảo Chờ đã có sẵn trên Thanh công cụ."
+                                else ->
+                                    "Bạn có thể kéo nút Đảo Chờ trong mục Chỉnh sửa Trung tâm điều khiển."
+                            }
+                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                        }
+                    } catch (_: Throwable) {
+                        Toast.makeText(
+                            context,
+                            "Vào Trung tâm điều khiển → Sửa → thêm nút Đảo Chờ.",
+                            Toast.LENGTH_LONG
+                        ).show()
                     }
                 }
             )

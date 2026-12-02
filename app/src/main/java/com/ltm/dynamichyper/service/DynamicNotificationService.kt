@@ -45,6 +45,7 @@ class DynamicNotificationService : NotificationListenerService() {
     private val activeDynamicIslands = ConcurrentHashMap<String, Int>()
     private val expandingNotificationKeys = ConcurrentHashMap.newKeySet<String>()
     private val messageHistoryByIslandId = ConcurrentHashMap<Int, java.util.ArrayDeque<String>>()
+    private val messageHistoryUpdatedAt = ConcurrentHashMap<Int, Long>()
     private val activeDismissJobs = ConcurrentHashMap<String, Job>()
     private val pendingOriginalCancelJobs = ConcurrentHashMap<String, Job>()
     private val lastNotificationContent = ConcurrentHashMap<String, String>()
@@ -500,10 +501,11 @@ class DynamicNotificationService : NotificationListenerService() {
         if (isMedia && !prefs.isMediaIslandEnabled.first()) return
         if (!isMedia && !isAlarm && !prefs.isMessageIslandEnabled.first()) return
 
-        // 4. Chống trùng lặp xuyên suốt theo Người gửi (packageName + title) trên Zalo & Messenger:
-        // Messenger/Zalo thường bắn 2 thông báo có ID khác nhau (ví dụ id=10000/10250 và id=20001/20043) cho CÙNG 1 tin nhắn!
-        val senderKey = "${sbn.packageName}|$title"
-        val contentKey = "${sbn.packageName}|$title|$text|${progressPercent ?: -1}"
+        // 4. Chống trùng lặp xuyên suốt theo Người gửi (packageName + normalizedTitle) trên Zalo, Messenger & mọi app nhắn tin:
+        // Messenger/Telegram/WhatsApp thường đổi tiêu đề thành "Tên (2 tin nhắn)" hoặc bắn 2 thông báo ID khác nhau cho cùng 1 tin!
+        val normalizedTitle = normalizeConversationKey(title)
+        val senderKey = "${sbn.packageName}|$normalizedTitle"
+        val contentKey = "${sbn.packageName}|$normalizedTitle|$text|${progressPercent ?: -1}"
         val lastAt = lastPostedTimestamp[contentKey] ?: 0L
         val isSameContentByKey = (lastNotificationContent[sbn.key] == contentKey)
         val isSameContentBySender = (!isMedia && !isAlarm && progressPercent == null && lastContentPerSender[senderKey] == contentKey)
@@ -523,23 +525,21 @@ class DynamicNotificationService : NotificationListenerService() {
         lastContentPerSender[senderKey] = contentKey
         lastSenderTimestamp[senderKey] = now
 
-        // Gom chung ID theo gói ứng dụng + người gửi/tiêu đề, tránh đụng -1 và dải ID cố định 6000..10000
-        val dynamicIslandId = computeSafeIslandId("${sbn.packageName}|${title.ifBlank { sbn.key }}")
+        // Gom chung ID theo gói ứng dụng + tên hội thoại đã chuẩn hóa (không bị tách ID khi có "(2 tin nhắn)")
+        val dynamicIslandId = computeSafeIslandId("${sbn.packageName}|${normalizedTitle.ifBlank { sbn.key }}")
         activeDynamicIslands[sbn.key] = dynamicIslandId
         expandingNotificationKeys.add(sbn.key)
         activeDismissJobs.remove(sbn.key)?.cancel()
         mediaIslandManager.pauseTemporarilyForNotification(6000L)
         idleIslandManager.onEventCountChanged(expandingNotificationKeys.size)
 
-        // Lưu lịch sử tối đa 5 tin nhắn gần nhất theo dynamicIslandId để hiển thị trọn vẹn trên Trung tâm thông báo
+        // Lưu & gộp lịch sử tối đa 5 tin nhắn gần nhất theo dynamicIslandId cho TẤT CẢ ứng dụng (Messenger, Zalo, Telegram, WhatsApp, SMS...)
         val inboxLines: List<String> = if (!isMedia && !isAlarm && progressPercent == null && text.isNotBlank()) {
+            val extractedBatch = extractRecentNotificationMessages(extras, text)
             val history = messageHistoryByIslandId.computeIfAbsent(dynamicIslandId) { java.util.ArrayDeque() }
+            messageHistoryUpdatedAt[dynamicIslandId] = now
             synchronized(history) {
-                if (history.peekLast() != text) {
-                    if (history.size >= 5) history.removeFirst()
-                    history.addLast(text)
-                }
-                history.toList()
+                mergeRecentMessages(history, extractedBatch, maxCount = 5)
             }
         } else {
             emptyList()
@@ -646,7 +646,9 @@ class DynamicNotificationService : NotificationListenerService() {
                         intentionallyRemovedKeys.remove(sbn.key)
                         val stillReferenced = activeDynamicIslands.values.any { it == dynamicIslandId }
                         if (!stillReferenced) {
-                            messageHistoryByIslandId.remove(dynamicIslandId)
+                            // QUAN TRỌNG: KHÔNG xóa messageHistoryByIslandId tại đây!
+                            // Với Messenger (có Bubble nên willCancelOriginal=false) và các app không ẩn thẻ gốc,
+                            // giữ lại lịch sử 5 tin nhắn để tin kế tiếp hiển thị trọn vẹn chuỗi 5 tin.
                             IslandProbe.cancelTrack(dynamicIslandId)
                             ShizukuEngine.clearPostedActiveId(dynamicIslandId)
                             try {
@@ -761,6 +763,15 @@ class DynamicNotificationService : NotificationListenerService() {
         if (intentionallyRemovedKeys.size > 100) {
             intentionallyRemovedKeys.entries.removeIf { now - it.value > 60_000L && !activeDynamicIslands.containsKey(it.key) }
         }
+        if (messageHistoryByIslandId.size > 80) {
+            val staleIds = messageHistoryUpdatedAt.entries
+                .filter { now - it.value > 1_800_000L }
+                .map { it.key }
+            staleIds.forEach { id ->
+                messageHistoryByIslandId.remove(id)
+                messageHistoryUpdatedAt.remove(id)
+            }
+        }
     }
 
     private fun cancelOriginalAndEmptyGroupSummary(sbn: StatusBarNotification, forceCancel: Boolean = false) {
@@ -839,6 +850,47 @@ class DynamicNotificationService : NotificationListenerService() {
         if (notif.bubbleMetadata != null) return true
         if (sbn.packageName == "com.facebook.orca" && sbn.id in 20000..20999) return true
         return false
+    }
+
+    private fun extractRecentNotificationMessages(extras: android.os.Bundle, fallbackText: String): List<String> {
+        val result = ArrayList<String>(5)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            val msgs = extras.getParcelableArray(Notification.EXTRA_MESSAGES)
+            if (!msgs.isNullOrEmpty()) {
+                for (raw in msgs.takeLast(5)) {
+                    val b = raw as? android.os.Bundle ?: continue
+                    val msgText = b.getCharSequence("text")?.toString()?.trim()
+                    if (msgText.isNullOrBlank()) continue
+                    val personName = try {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                            @Suppress("DEPRECATION")
+                            (b.getParcelable<android.app.Person>("sender_person"))?.name?.toString()?.trim()
+                        } else null
+                    } catch (_: Throwable) { null }
+                    val sender = personName?.takeIf { it.isNotBlank() }
+                        ?: b.getCharSequence("sender")?.toString()?.trim()
+                    val formatted = if (!sender.isNullOrBlank() && !msgText.startsWith(sender)) {
+                        "$sender: $msgText"
+                    } else {
+                        msgText
+                    }
+                    result.add(formatted)
+                }
+                if (result.isNotEmpty()) return result
+            }
+        }
+        val lines = extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)
+        if (!lines.isNullOrEmpty()) {
+            for (line in lines.takeLast(5)) {
+                val s = line?.toString()?.trim()
+                if (!s.isNullOrBlank() && !s.contains("tin nhắn mới", ignoreCase = true)) {
+                    result.add(s)
+                }
+            }
+            if (result.isNotEmpty()) return result
+        }
+        if (fallbackText.isNotBlank()) result.add(fallbackText)
+        return result
     }
 
     private fun extractBestNotificationText(extras: android.os.Bundle): String {
@@ -922,6 +974,35 @@ class DynamicNotificationService : NotificationListenerService() {
     companion object {
         const val ACTION_ISLAND_DISMISSED = "com.ltm.dynamichyper.ACTION_ISLAND_DISMISSED"
         const val EXTRA_CANCEL_OWN_ISLAND = "cancel_own_island"
+        private val UNREAD_COUNT_SUFFIX_REGEX = Regex("\\s*[(\\[（]\\s*\\d+[^)\\]）]*[)\\]）]\\s*$")
+
+        /**
+         * Chuẩn hóa tiêu đề cuộc hội thoại để gom chung lịch sử 5 tin nhắn ngay cả khi
+         * Messenger/Telegram/WhatsApp gắn thêm "(2 tin nhắn)", "(3)", "[4]" ở cuối tên.
+         */
+        internal fun normalizeConversationKey(rawTitle: String): String {
+            val trimmed = rawTitle.trim().replace(Regex("\\s+"), " ")
+            return UNREAD_COUNT_SUFFIX_REGEX.replace(trimmed, "").trim().ifBlank { trimmed }
+        }
+
+        /**
+         * Gộp danh sách tin nhắn mới vào hàng đợi tối đa [maxCount] tin (không lặp dòng liền kề).
+         */
+        internal fun mergeRecentMessages(
+            history: java.util.ArrayDeque<String>,
+            incoming: List<String>,
+            maxCount: Int = 5
+        ): List<String> {
+            for (raw in incoming) {
+                val line = raw.trim()
+                if (line.isBlank()) continue
+                if (history.peekLast() != line) {
+                    if (history.size >= maxCount) history.removeFirst()
+                    history.addLast(line)
+                }
+            }
+            return history.toList()
+        }
         private val IGNORED_SYSTEM_PACKAGES = setOf(
             "android",
             "com.android.systemui",

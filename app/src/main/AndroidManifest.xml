@@ -120,10 +120,23 @@
         <activity
             android:name=".feature.islands.LiquidIslandExpandActivity"
             android:exported="false"
+            android:launchMode="singleTop"
             android:excludeFromRecents="true"
             android:noHistory="true"
             android:taskAffinity=""
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <!-- Quick Settings Tile ("Đảo Chờ") trên Thanh công cụ / Trung tâm điều khiển -->
+        <service
+            android:name=".service.IdleIslandTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_stat_dynamic_hyper"
+            android:label="Đảo Chờ"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
 
         <!-- FileProvider for In-App OTA Update APK Installation -->
         <provider
