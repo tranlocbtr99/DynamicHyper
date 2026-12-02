@@ -23,6 +23,7 @@ object NotificationFixEngine {
     private const val XMSF_PACKAGE = "com.xiaomi.xmsf"
     private const val MILLET_SETTING_KEY = "MILLET_NO_RESTRICT_APP"
     private const val LOCKED_APPS_SETTING_KEY = "locked_apps"
+    private const val GAME_ALLOWLIST_KEY = "com.miui.game.allowlist"
 
     enum class PushConnectionState {
         CONNECTED,
@@ -128,12 +129,33 @@ object NotificationFixEngine {
         return if (code == 0) out.trim() else null
     }
 
+    internal fun mergeGameAllowlist(existingRaw: String?, toAdd: Collection<String>): String {
+        val set = LinkedHashSet<String>()
+        if (!existingRaw.isNullOrBlank() && !existingRaw.trim().equals("null", true)) {
+            existingRaw.trim().split("_").map { it.trim() }.filter { it.isNotEmpty() }.forEach { set.add(it) }
+        }
+        toAdd.map { it.trim() }.filter { it.isNotEmpty() && it != XMSF_PACKAGE }.forEach { set.add(it) }
+        set.remove(XMSF_PACKAGE)
+        return set.joinToString("_")
+    }
+
+    internal fun removeFromGameAllowlist(existingRaw: String?, toRemove: Collection<String>): String {
+        val set = LinkedHashSet<String>()
+        if (!existingRaw.isNullOrBlank() && !existingRaw.trim().equals("null", true)) {
+            existingRaw.trim().split("_").map { it.trim() }.filter { it.isNotEmpty() }.forEach { set.add(it) }
+        }
+        toRemove.map { it.trim() }.forEach { set.remove(it) }
+        set.remove(XMSF_PACKAGE)
+        return set.joinToString("_")
+    }
+
     private fun writeMilletList(value: String): Boolean {
         if (!ShizukuEngine.hasShizukuPermission()) return false
         val safeValue = value.replace("'", "")
         val (code, _) = ShizukuEngine.execCommand(
             "settings put system $MILLET_SETTING_KEY '$safeValue' >/dev/null 2>&1; " +
-                "settings --user 0 put system $MILLET_SETTING_KEY '$safeValue' >/dev/null 2>&1; echo OK"
+                "settings --user 0 put system $MILLET_SETTING_KEY '$safeValue' >/dev/null 2>&1; " +
+                "content insert --uri content://settings/system --bind name:s:$MILLET_SETTING_KEY --bind value:s:'$safeValue' >/dev/null 2>&1; echo OK"
         )
         return code == 0
     }
@@ -144,12 +166,15 @@ object NotificationFixEngine {
         val current = readMilletRaw()
         val merged = mergeMilletList(current, safePkgs)
         val ok = writeMilletList(merged)
-        // Đồng bộ khóa chống dọn RAM (locked_apps) trên HyperOS
+        // Đồng bộ khóa chống dọn RAM (locked_apps) & danh sách miễn trừ Game/System (com.miui.game.allowlist)
         try {
             val (_, lockedRaw) = ShizukuEngine.execCommand("settings get system $LOCKED_APPS_SETTING_KEY", timeoutSeconds = 3L)
             val mergedLocked = mergeMilletList(lockedRaw, safePkgs).replace("'", "")
+            val (_, gameRaw) = ShizukuEngine.execCommand("settings get system $GAME_ALLOWLIST_KEY", timeoutSeconds = 3L)
+            val mergedGame = mergeGameAllowlist(gameRaw, safePkgs).replace("'", "")
             ShizukuEngine.execCommand(
-                "settings put system $LOCKED_APPS_SETTING_KEY '$mergedLocked' >/dev/null 2>&1; echo OK",
+                "settings put system $LOCKED_APPS_SETTING_KEY '$mergedLocked' >/dev/null 2>&1; " +
+                    "settings put system $GAME_ALLOWLIST_KEY '$mergedGame' >/dev/null 2>&1; echo OK",
                 timeoutSeconds = 3L
             )
         } catch (_: Throwable) {}
@@ -165,8 +190,11 @@ object NotificationFixEngine {
         try {
             val (_, lockedRaw) = ShizukuEngine.execCommand("settings get system $LOCKED_APPS_SETTING_KEY", timeoutSeconds = 3L)
             val updatedLocked = removeFromMilletList(lockedRaw, safePkgs).replace("'", "")
+            val (_, gameRaw) = ShizukuEngine.execCommand("settings get system $GAME_ALLOWLIST_KEY", timeoutSeconds = 3L)
+            val updatedGame = removeFromGameAllowlist(gameRaw, safePkgs).replace("'", "")
             ShizukuEngine.execCommand(
-                "settings put system $LOCKED_APPS_SETTING_KEY '$updatedLocked' >/dev/null 2>&1; echo OK",
+                "settings put system $LOCKED_APPS_SETTING_KEY '$updatedLocked' >/dev/null 2>&1; " +
+                    "settings put system $GAME_ALLOWLIST_KEY '$updatedGame' >/dev/null 2>&1; echo OK",
                 timeoutSeconds = 3L
             )
         } catch (_: Throwable) {}
@@ -254,7 +282,10 @@ object NotificationFixEngine {
         append("am set-standby-bucket $packageName active >/dev/null 2>&1; ")
         append("cmd appops set $packageName RUN_IN_BACKGROUND allow >/dev/null 2>&1; ")
         append("cmd appops set $packageName RUN_ANY_IN_BACKGROUND allow >/dev/null 2>&1; ")
+        append("cmd appops set $packageName WAKE_LOCK allow >/dev/null 2>&1; ")
+        append("cmd appops set $packageName START_FOREGROUND allow >/dev/null 2>&1; ")
         append("cmd appops set $packageName 10008 allow >/dev/null 2>&1; ")
+        append("content update --uri content://com.miui.powerkeeper.configure/userTable --bind bgControl:s:noRestrict --where \"pkgName='$packageName'\" >/dev/null 2>&1; ")
         if (uid > 0) {
             append("cmd netpolicy add restrict-background-whitelist $uid >/dev/null 2>&1; ")
         }
@@ -267,7 +298,10 @@ object NotificationFixEngine {
         append("am set-standby-bucket $packageName working_set >/dev/null 2>&1; ")
         append("cmd appops set $packageName RUN_IN_BACKGROUND default >/dev/null 2>&1; ")
         append("cmd appops set $packageName RUN_ANY_IN_BACKGROUND default >/dev/null 2>&1; ")
+        append("cmd appops set $packageName WAKE_LOCK default >/dev/null 2>&1; ")
+        append("cmd appops set $packageName START_FOREGROUND default >/dev/null 2>&1; ")
         append("cmd appops set $packageName 10008 default >/dev/null 2>&1; ")
+        append("content update --uri content://com.miui.powerkeeper.configure/userTable --bind bgControl:s:miuiAuto --where \"pkgName='$packageName'\" >/dev/null 2>&1; ")
         if (uid > 0) {
             append("cmd netpolicy remove restrict-background-whitelist $uid >/dev/null 2>&1; ")
         }
@@ -411,6 +445,22 @@ object NotificationFixEngine {
             component = ComponentName(
                 "com.miui.securitycenter",
                 "com.miui.permcenter.autostart.AutoStartManagementActivity"
+            )
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK
+        }
+        try {
+            context.startActivity(intent)
+        } catch (_: Throwable) {
+            openAppDetailsSettings(context, context.packageName)
+        }
+    }
+
+    /** Mở trang Cài đặt Pin ẩn của HyperOS (Xóa bộ nhớ đệm khi khóa máy / Tiết kiệm pin). */
+    fun openMiuiPowerSettings(context: Context) {
+        val intent = Intent().apply {
+            component = ComponentName(
+                "com.miui.powercenter",
+                "com.miui.powercenter.PowerSettings"
             )
             flags = Intent.FLAG_ACTIVITY_NEW_TASK
         }

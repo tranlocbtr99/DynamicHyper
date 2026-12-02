@@ -397,6 +397,29 @@ internal fun AppsTabScreen(
                             )
                         }
 
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            LiquidActionPill(
+                                text = "Tự khởi chạy",
+                                icon = Icons.Default.RocketLaunch,
+                                active = false,
+                                accentColor = OceanGlowCyan,
+                                modifier = Modifier.weight(1f),
+                                onClick = { NotificationFixEngine.openMiuiAutoStartSettings(context) }
+                            )
+                            LiquidActionPill(
+                                text = "Cài đặt Pin",
+                                icon = Icons.Default.BatteryChargingFull,
+                                active = false,
+                                accentColor = AppleGreen,
+                                modifier = Modifier.weight(1f),
+                                onClick = { NotificationFixEngine.openMiuiPowerSettings(context) }
+                            )
+                        }
+
                         if (fixedNotifPackages.isNotEmpty() || isCoreGmsFixEnabled) {
                             Spacer(modifier = Modifier.height(8.dp))
                             LiquidActionPill(

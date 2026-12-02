@@ -68,4 +68,15 @@ class NotificationFixAndIdleIslandTest {
             DynamicNotificationService.mergeRecentMessages(deque, listOf("m2", "m3", "m4", "m5", "m6"))
         )
     }
+
+    @Test
+    fun gameAllowlist_usesUnderscoreAndExcludesXmsf() {
+        val merged = NotificationFixEngine.mergeGameAllowlist(
+            existingRaw = "com.google.android.gms",
+            toAdd = listOf("com.zing.zalo", "com.xiaomi.xmsf", "com.facebook.orca")
+        )
+        assertEquals("com.google.android.gms_com.zing.zalo_com.facebook.orca", merged)
+        val reverted = NotificationFixEngine.removeFromGameAllowlist(merged, listOf("com.zing.zalo"))
+        assertEquals("com.google.android.gms_com.facebook.orca", reverted)
+    }
 }

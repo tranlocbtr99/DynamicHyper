@@ -68,6 +68,7 @@ object LiquidExpandOverlayController {
     private var lifecycleOwner: OverlayLifecycleOwner? = null
     private var dismissTokenState by mutableIntStateOf(0)
     private var currentForcedStyle by mutableStateOf<String?>(null)
+    private var openedAtUptimeMs: Long = 0L
 
     fun show(context: Context, forcedStyle: String? = null) {
         val appCtx = context.applicationContext
@@ -103,6 +104,8 @@ object LiquidExpandOverlayController {
 
     private fun showOnMain(appCtx: Context, forcedStyle: String?) {
         currentForcedStyle = forcedStyle
+        dismissTokenState = 0
+        openedAtUptimeMs = android.os.SystemClock.uptimeMillis()
         if (rootContainer != null) {
             // Đã mở sẵn -> chỉ cập nhật nội dung tại chỗ, không tạo lại cửa sổ
             return
@@ -122,6 +125,10 @@ object LiquidExpandOverlayController {
         val container = object : FrameLayout(appCtx) {
             override fun dispatchTouchEvent(ev: MotionEvent?): Boolean {
                 if (ev?.action == MotionEvent.ACTION_OUTSIDE) {
+                    // Bỏ qua sự kiện nhấc ngón tay trong 450ms đầu sau khi chạm Đảo để mở thẻ
+                    if (android.os.SystemClock.uptimeMillis() - openedAtUptimeMs < 450L) {
+                        return false
+                    }
                     dismissTokenState++
                     return false
                 }
