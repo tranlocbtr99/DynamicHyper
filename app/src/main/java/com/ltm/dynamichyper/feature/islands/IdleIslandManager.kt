@@ -47,6 +47,18 @@ class IdleIslandManager(
         // Chỉ các blocker khẩn cấp thực sự đang diễn ra (cuộc gọi, quay màn hình, dẫn đường) mới chặn Đảo Chờ trên Màn hình khóa
         private val CRITICAL_LOCKSCREEN_BLOCKERS = setOf("call", "record", "nav")
 
+        /** Danh sách toàn bộ 6 kiểu Đảo Chờ sống 120fps thuộc gói PRO (100% không cần root). */
+        val PRO_ANIMATED_STYLES: List<String> = listOf(
+            "weather",
+            "battery_temp",
+            "ram_usage",
+            "system_perf",
+            "network_speed",
+            "clock_alarm"
+        )
+
+        fun isProAnimatedStyle(style: String?): Boolean = style != null && style in PRO_ANIMATED_STYLES
+
         @Volatile
         private var instance: IdleIslandManager? = null
 
@@ -131,11 +143,11 @@ class IdleIslandManager(
                 val effectiveWidth = if (width > 0) width else 10
                 val sidePad = computeMinimalSidePad(effectiveWidth)
 
-                // Bảo vệ tầng Service: 3 kiểu Đảo Chờ trực tiếp (Thời tiết / Pin / RAM) yêu cầu gói PRO
+                // Bảo vệ tầng Service: toàn bộ 6 kiểu Đảo Chờ sống 120fps yêu cầu gói PRO
                 val hasAnimatedPro = com.ltm.dynamichyper.billing.LicenseManager.hasAccess(
                     com.ltm.dynamichyper.billing.ProFeature.ANIMATED_IDLE_STYLES
                 )
-                val effectiveStyle = if (!hasAnimatedPro && (style == "weather" || style == "battery_temp" || style == "ram_usage")) {
+                val effectiveStyle = if (!hasAnimatedPro && isProAnimatedStyle(style)) {
                     "minimal"
                 } else {
                     style
@@ -165,6 +177,38 @@ class IdleIslandManager(
                         "${ramGb}G",
                         "#00F2FE"
                     )
+                    "system_perf" -> {
+                        val hz = HardwareTelemetryProvider.readRefreshRateHz(context)
+                        val cores = HardwareTelemetryProvider.readCpuCores()
+                        val maxGhz = (cores.maxOfOrNull { it.curMhz } ?: 0) / 1000f
+                        val label = if (maxGhz > 0.1f) String.format(java.util.Locale.US, "%.1fG", maxGhz) else "${hz}Hz"
+                        Quad(
+                            "CPU ${String.format(java.util.Locale.US, "%.2f GHz", maxGhz)} • ${hz}Hz",
+                            "Pin ${temp}°C • RAM $ramGb GB",
+                            label,
+                            "#FF9F0A"
+                        )
+                    }
+                    "network_speed" -> {
+                        val net = HardwareTelemetryProvider.readNetworkSpeed(context, measurePing = false)
+                        val down = HardwareTelemetryProvider.formatSpeedCompact(net.rxBytesPerSec)
+                        val up = HardwareTelemetryProvider.formatSpeedCompact(net.txBytesPerSec)
+                        Quad(
+                            "${net.networkType} • ↓$down • ↑$up",
+                            "Chạm để xem tốc độ mạng & Ping trực tiếp",
+                            down,
+                            "#38BDF8"
+                        )
+                    }
+                    "clock_alarm" -> {
+                        val clk = HardwareTelemetryProvider.readClockAndAlarm(context)
+                        Quad(
+                            "${clk.timeMain} • ${clk.dateText}",
+                            clk.nextAlarmText?.let { "Báo thức kế tiếp: $it" } ?: "Chưa đặt báo thức",
+                            clk.timeMain,
+                            "#A78BFA"
+                        )
+                    }
                     "green_dot" -> Quad(
                         "Đảo Chờ • ${temp}°C",
                         "Pin ${temp}°C • RAM $ramGb GB • ${weather.temp}°C",
@@ -203,7 +247,7 @@ class IdleIslandManager(
                     PIC_HIDDEN to FocusProtocolHelper.HIDDEN_PIXEL_BITMAP
                 )
 
-                val isAnimatedStyle = effectiveStyle == "weather" || effectiveStyle == "battery_temp" || effectiveStyle == "ram_usage"
+                val isAnimatedStyle = isProAnimatedStyle(effectiveStyle)
                 val contentIntent = if (isAnimatedStyle) {
                     val broadcastIntent = Intent(context, LiquidExpandBroadcastReceiver::class.java).apply {
                         action = LiquidExpandOverlayController.ACTION_SHOW_LIQUID_EXPAND
@@ -465,9 +509,10 @@ class IdleIslandManager(
                     }
 
                     val style = prefs.idleIslandStyle.first()
-                    val isDynamicStyle = (style == "battery_temp" || style == "ram_usage" || style == "weather")
+                    val isDynamicStyle = isProAnimatedStyle(style)
+                    val isFastTickStyle = (style == "network_speed" || style == "clock_alarm")
 
-                    if (!isAliveInStatusBar || !isShowing || lockChanged || (isDynamicStyle && tickCount % 2 == 0)) {
+                    if (!isAliveInStatusBar || !isShowing || lockChanged || isFastTickStyle || (isDynamicStyle && tickCount % 2 == 0)) {
                         val width = prefs.idleIslandWidth.first()
                         dispatchDirect(
                             context = context,

@@ -1,5 +1,6 @@
 package com.ltm.dynamichyper.core
 
+import com.ltm.dynamichyper.feature.islands.HardwareTelemetryProvider
 import com.ltm.dynamichyper.feature.islands.IdleIslandManager
 import com.ltm.dynamichyper.service.DynamicNotificationService
 import org.junit.Assert.assertEquals
@@ -119,5 +120,40 @@ class NotificationFixAndIdleIslandTest {
             toRemove = listOf(NotificationFixEngine.GMS_PACKAGE, NotificationFixEngine.GSF_PACKAGE)
         )
         assertEquals("com.existing.app", reverted)
+    }
+
+    @Test
+    fun hardwareTelemetry_parsesMemInfoThermalAndFormatsSpeed() {
+        val memRaw = """
+            MemTotal:       11502936 kB
+            MemAvailable:    4973876 kB
+            SwapTotal:      12582908 kB
+            SwapFree:       10382400 kB
+        """.trimIndent()
+        val mem = HardwareTelemetryProvider.parseProcMemInfo(memRaw)!!
+        assertTrue(mem.ramTotalGb in 10.9f..11.1f)
+        assertTrue(mem.zramTotalGb in 11.9f..12.1f)
+        assertTrue(mem.zramUsedGb in 2.0f..2.2f)
+
+        val thermalRaw = """
+            Temperature{mValue=36.8, mType=2, mName=battery, mStatus=0}
+            Temperature{mValue=77.2, mType=0, mName=CPU0, mStatus=0}
+            Temperature{mValue=82.4, mType=0, mName=CPU7, mStatus=0}
+            Temperature{mValue=58.9, mType=1, mName=GPU3, mStatus=0}
+        """.trimIndent()
+        val thermal = HardwareTelemetryProvider.parseThermalServiceOutput(thermalRaw, "Bình thường")
+        assertEquals(82.4f, thermal.cpuMaxC!!, 0.01f)
+        assertEquals(58.9f, thermal.gpuMaxC!!, 0.01f)
+        assertEquals(36.8f, thermal.batteryC!!, 0.01f)
+
+        assertEquals("0B/s", HardwareTelemetryProvider.formatSpeedCompact(0L))
+        assertEquals("512K/s", HardwareTelemetryProvider.formatSpeedCompact(512L * 1024L))
+        assertEquals("2.5M/s", HardwareTelemetryProvider.formatSpeedCompact((2.5 * 1024 * 1024).toLong()))
+
+        assertTrue(IdleIslandManager.isProAnimatedStyle("system_perf"))
+        assertTrue(IdleIslandManager.isProAnimatedStyle("network_speed"))
+        assertTrue(IdleIslandManager.isProAnimatedStyle("clock_alarm"))
+        assertFalse(IdleIslandManager.isProAnimatedStyle("minimal"))
+        assertFalse(IdleIslandManager.isProAnimatedStyle("green_dot"))
     }
 }

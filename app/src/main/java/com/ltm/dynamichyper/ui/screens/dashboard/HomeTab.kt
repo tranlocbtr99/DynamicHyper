@@ -52,12 +52,18 @@ import kotlinx.coroutines.withContext
 
 private data class IdleStyleOption(val key: String, val label: String)
 
-private val IDLE_STYLE_OPTIONS = listOf(
+private val IDLE_STYLE_ROW_1 = listOf(
     IdleStyleOption("minimal", "Tối giản"),
     IdleStyleOption("green_dot", "Chấm xanh"),
     IdleStyleOption("weather", "Thời tiết"),
-    IdleStyleOption("battery_temp", "Pin"),
-    IdleStyleOption("ram_usage", "RAM")
+    IdleStyleOption("battery_temp", "Pin")
+)
+
+private val IDLE_STYLE_ROW_2 = listOf(
+    IdleStyleOption("ram_usage", "RAM"),
+    IdleStyleOption("system_perf", "CPU/GPU"),
+    IdleStyleOption("network_speed", "Mạng"),
+    IdleStyleOption("clock_alarm", "Đồng hồ")
 )
 
 /**
@@ -318,7 +324,7 @@ internal fun HomeTabScreen(
                 style = idleStyle,
                 width = idleWidth,
                 onTapPreview = {
-                    val isAnim = idleStyle == "weather" || idleStyle == "battery_temp" || idleStyle == "ram_usage"
+                    val isAnim = IdleIslandManager.isProAnimatedStyle(idleStyle)
                     if (isAnim && isAnimatedIdleExpand) {
                         if (!com.ltm.dynamichyper.billing.LicenseManager.hasAccess(
                                 com.ltm.dynamichyper.billing.ProFeature.ANIMATED_IDLE_STYLES
@@ -512,27 +518,50 @@ internal fun HomeTabScreen(
             ) {
                 Column {
                     Spacer(modifier = Modifier.height(10.dp))
-                    val selectedOpt = IDLE_STYLE_OPTIONS.firstOrNull { it.key == idleStyle } ?: IDLE_STYLE_OPTIONS.first()
-                    LiquidSegmentedBar(
-                        items = IDLE_STYLE_OPTIONS,
-                        selectedItem = selectedOpt,
-                        labelProvider = { it.label },
-                        onSelect = { opt ->
-                            val needsPro = opt.key == "weather" || opt.key == "battery_temp" || opt.key == "ram_usage"
-                            if (needsPro && !com.ltm.dynamichyper.billing.LicenseManager.hasAccess(
-                                    com.ltm.dynamichyper.billing.ProFeature.ANIMATED_IDLE_STYLES
-                                )
-                            ) {
-                                paywallFeature = com.ltm.dynamichyper.billing.ProFeature.ANIMATED_IDLE_STYLES
-                                showPaywall = true
-                                return@LiquidSegmentedBar
-                            }
+                    val onSelectStyle: (IdleStyleOption) -> Unit = { opt ->
+                        val needsPro = IdleIslandManager.isProAnimatedStyle(opt.key)
+                        if (needsPro && !com.ltm.dynamichyper.billing.LicenseManager.hasAccess(
+                                com.ltm.dynamichyper.billing.ProFeature.ANIMATED_IDLE_STYLES
+                            )
+                        ) {
+                            paywallFeature = com.ltm.dynamichyper.billing.ProFeature.ANIMATED_IDLE_STYLES
+                            showPaywall = true
+                        } else {
                             scope.launch {
                                 prefs.setIdleIslandStyle(opt.key)
                                 IdleIslandManager.showIdleIsland(context, idleWidth, opt.key, force = true)
                             }
                         }
-                    )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        IDLE_STYLE_ROW_1.forEach { opt ->
+                            LiquidActionPill(
+                                text = opt.label,
+                                active = idleStyle == opt.key,
+                                accentColor = if (IdleIslandManager.isProAnimatedStyle(opt.key)) OceanGlowCyan else OceanGlowPrimary,
+                                modifier = Modifier.weight(1f),
+                                onClick = { onSelectStyle(opt) }
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        IDLE_STYLE_ROW_2.forEach { opt ->
+                            LiquidActionPill(
+                                text = opt.label,
+                                active = idleStyle == opt.key,
+                                accentColor = OceanGlowCyan,
+                                modifier = Modifier.weight(1f),
+                                onClick = { onSelectStyle(opt) }
+                            )
+                        }
+                    }
 
                     AnimatedVisibility(
                         visible = idleStyle == "minimal",
@@ -605,8 +634,8 @@ internal fun HomeTabScreen(
                     Spacer(modifier = Modifier.height(4.dp))
 
                     LiquidSettingRow(
-                        title = "Thẻ bung hoạt ảnh toàn thẻ (60fps)",
-                        subtitle = "Chạm thẻ Đảo (Thời tiết, Pin, RAM) hoặc sân khấu phía trên để mở hoạt ảnh kính lỏng",
+                        title = "Thẻ bung Liquid Glass 3.0 (120fps · PRO)",
+                        subtitle = "Chạm Đảo Chờ để bung thẻ kính lỏng AGSL & vuốt ngang xem nhanh 6 thông số",
                         checked = isAnimatedIdleExpand,
                         onCheckedChange = { enabled ->
                             scope.launch {
@@ -1008,6 +1037,18 @@ private fun InteractiveLiveIslandPreview(
                         "battery_temp" -> {
                             Icon(Icons.Default.Thermostat, null, tint = AppleGreen, modifier = Modifier.size(14.dp))
                             Text("34°C", color = AppleGreen, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                        }
+                        "system_perf" -> {
+                            Icon(Icons.Default.Speed, null, tint = AppleOrange, modifier = Modifier.size(14.dp))
+                            Text("2.4G", color = AppleOrange, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                        }
+                        "network_speed" -> {
+                            Icon(Icons.Default.SwapVert, null, tint = OceanGlowCyan, modifier = Modifier.size(14.dp))
+                            Text("1.4M/s", color = OceanGlowCyan, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                        }
+                        "clock_alarm" -> {
+                            Icon(Icons.Default.Schedule, null, tint = Color(0xFFC4B5FD), modifier = Modifier.size(14.dp))
+                            Text("01:05", color = Color(0xFFC4B5FD), fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
                         }
                         else -> {
                             Icon(Icons.Default.Memory, null, tint = OceanGlowCyan, modifier = Modifier.size(14.dp))

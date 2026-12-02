@@ -53,10 +53,15 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 // =================================================================================
-// 1. THỜI TIẾT — FULL-BLEED LIVING SKY CINEMA (60/120fps)
+// 1. THỜI TIẾT — FULL-BLEED LIQUID GLASS 3.0 LIVING SKY (AGSL + TILT + 120FPS)
 // =================================================================================
 @Composable
-fun FullBleedWeatherScene(onOpenApp: () -> Unit) {
+fun FullBleedWeatherScene(
+    tiltX: Float = 0f,
+    touchPos: Offset = Offset.Unspecified,
+    touchTriggerId: Long = 0L,
+    onOpenApp: () -> Unit
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var weather by remember { mutableStateOf(WeatherManager.currentData) }
@@ -66,13 +71,13 @@ fun FullBleedWeatherScene(onOpenApp: () -> Unit) {
     val phase by anim.animateFloat(
         initialValue = 0f,
         targetValue = (2.0 * PI).toFloat(),
-        animationSpec = infiniteRepeatable(tween(7200, easing = LinearEasing), RepeatMode.Restart),
+        animationSpec = infiniteRepeatable(tween(6400, easing = LinearEasing), RepeatMode.Restart),
         label = "skyPhase"
     )
     val rainCycle by anim.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(950, easing = LinearEasing), RepeatMode.Restart),
+        animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Restart),
         label = "rainCycle"
     )
 
@@ -81,39 +86,59 @@ fun FullBleedWeatherScene(onOpenApp: () -> Unit) {
     val isStorm = code >= 95
     val isSunny = code <= 2
 
+    val baseSky = when {
+        isStorm -> Color(0xFF060E1F)
+        isRain -> Color(0xFF07162B)
+        isSunny -> Color(0xFF082047)
+        else -> Color(0xFF0A1B33)
+    }
+    val accentSkyA = when {
+        isStorm -> Color(0xFF38BDF8)
+        isRain -> Color(0xFF0EA5E9)
+        isSunny -> Color(0xFF0A84FF)
+        else -> Color(0xFF38BDF8)
+    }
+    val accentSkyB = when {
+        isStorm -> Color(0xFFA78BFA)
+        isRain -> Color(0xFF67E8F9)
+        isSunny -> Color(0xFFFFD60A)
+        else -> Color(0xFF93C5FD)
+    }
+
     Box(modifier = Modifier.fillMaxWidth().height(142.dp)) {
-        // Nền bầu trời hoạt ảnh toàn thẻ
+        // Lớp nền kính lỏng AGSL chạy GPU 120fps + khúc xạ nghiêng + sóng chạm
+        LiquidCardAgslBackdrop(
+            baseColor = baseSky,
+            accentA = accentSkyA,
+            accentB = accentSkyB,
+            tiltX = tiltX,
+            touchPos = touchPos,
+            touchTriggerId = touchTriggerId
+        )
+
+        // Lớp hoạt ảnh bầu trời parallax nổi trên mặt kính lỏng
         Canvas(modifier = Modifier.fillMaxSize()) {
             val w = size.width
             val h = size.height
-            val skyGrad = when {
-                isStorm -> listOf(Color(0xFF071022), Color(0xFF102542), Color(0xFF081426))
-                isRain -> listOf(Color(0xFF091A33), Color(0xFF12365E), Color(0xFF08182C))
-                isSunny -> listOf(Color(0xFF0B2752), Color(0xFF0E4D8C), Color(0xFF061B38))
-                else -> listOf(Color(0xFF0C1E38), Color(0xFF1A3A5C), Color(0xFF0A172B))
-            }
-            drawRect(Brush.verticalGradient(skyGrad))
 
             if (isSunny) {
-                val sunCenter = Offset(w * 0.80f, h * 0.28f)
-                val pulse = 1f + sin(phase) * 0.06f
-                // Quầng sáng mặt trời khúc xạ (Volumetric Halo)
+                val sunCenter = Offset(w * (0.78f + tiltX * 0.06f), h * 0.28f)
+                val pulse = 1f + sin(phase) * 0.08f
                 drawCircle(
                     brush = Brush.radialGradient(
-                        listOf(Color(0xB8FFE57F), Color(0x44FF9F0A), Color.Transparent),
+                        listOf(Color(0xC8FFE57F), Color(0x50FF9F0A), Color.Transparent),
                         center = sunCenter,
-                        radius = w * 0.44f * pulse
+                        radius = w * 0.42f * pulse
                     ),
-                    radius = w * 0.44f * pulse,
+                    radius = w * 0.42f * pulse,
                     center = sunCenter
                 )
-                // Tia sáng mặt trời xoay chậm sang trọng
                 for (i in 0 until 12) {
-                    val ang = phase * 0.25f + i * (PI.toFloat() / 6f)
-                    val r1 = 26f
-                    val r2 = if (i % 2 == 0) 64f else 46f
+                    val ang = phase * 0.30f + i * (PI.toFloat() / 6f)
+                    val r1 = 24f
+                    val r2 = if (i % 2 == 0) 62f else 44f
                     drawLine(
-                        color = Color(0x55FFF3B0),
+                        color = Color(0x66FFF3B0),
                         start = Offset(sunCenter.x + cos(ang) * r1, sunCenter.y + sin(ang) * r1),
                         end = Offset(sunCenter.x + cos(ang) * r2, sunCenter.y + sin(ang) * r2),
                         strokeWidth = if (i % 2 == 0) 3.2f else 1.8f,
@@ -121,22 +146,21 @@ fun FullBleedWeatherScene(onOpenApp: () -> Unit) {
                     )
                 }
                 drawCircle(
-                    brush = Brush.radialGradient(listOf(Color(0xFFFFF8D6), Color(0xFFFFD60A)), center = sunCenter, radius = 22f),
-                    radius = 22f,
+                    brush = Brush.radialGradient(listOf(Color(0xFFFFF8D6), Color(0xFFFFD60A)), center = sunCenter, radius = 21f),
+                    radius = 21f,
                     center = sunCenter
                 )
-                // Hạt bokeh ánh sáng trôi lơ lửng
                 for (i in 0 until 7) {
-                    val bx = w * (0.12f + i * 0.13f) + sin(phase + i * 1.1f) * 14f
-                    val by = h * (0.20f + (i % 3) * 0.22f) + cos(phase * 0.8f + i) * 10f
-                    drawCircle(Color.White.copy(alpha = 0.14f), radius = 4f + (i % 3) * 3f, center = Offset(bx, by))
+                    val bx = w * (0.12f + i * 0.13f) + sin(phase + i * 1.1f) * 14f + tiltX * 14f
+                    val by = h * (0.20f + (i % 3) * 0.22f) + cos(phase * 0.8f + i) * 9f
+                    drawCircle(Color.White.copy(alpha = 0.18f), radius = 3.5f + (i % 3) * 2.5f, center = Offset(bx, by))
                 }
             }
 
-            // Lớp mây lụa đa tầng trôi chéo mượt mà
-            val cloudAlpha = if (isSunny) 0.16f else if (isRain) 0.28f else 0.24f
+            // Lớp mây lụa 3 tầng trôi chéo theo góc nghiêng
+            val cloudAlpha = if (isSunny) 0.18f else if (isRain) 0.30f else 0.26f
             for (layer in 0..2) {
-                val drift = sin(phase * (0.6f + layer * 0.25f) + layer * 2.1f) * 26f
+                val drift = sin(phase * (0.65f + layer * 0.25f) + layer * 2.1f) * 28f + tiltX * (12f + layer * 8f)
                 val cy = h * (0.18f + layer * 0.14f)
                 val cx = w * (0.26f + layer * 0.28f) + drift
                 drawOval(
@@ -145,39 +169,38 @@ fun FullBleedWeatherScene(onOpenApp: () -> Unit) {
                         center = Offset(cx, cy),
                         radius = w * 0.34f
                     ),
-                    topLeft = Offset(cx - w * 0.32f, cy - 34f),
-                    size = Size(w * 0.64f, 68f)
+                    topLeft = Offset(cx - w * 0.32f, cy - 28f),
+                    size = Size(w * 0.64f, 56f)
                 )
             }
 
-            // 3 tầng hạt mưa parallax + sóng nước chạm đáy thẻ
             if (isRain) {
                 for (i in 0 until 24) {
-                    val depth = (i % 3) + 1 // 1=xa, 2=giữa, 3=gần
+                    val depth = (i % 3) + 1
                     val speed = 0.7f + depth * 0.35f
                     val p = ((rainCycle * speed) + i * 0.173f) % 1f
-                    val rx = ((i * 0.137f + 0.05f) % 0.92f) * w - p * (14f * depth)
-                    val ry = p * (h + 24f) - 18f
-                    val len = 10f + depth * 7f
+                    val rx = ((i * 0.137f + 0.05f) % 0.92f) * w - p * (12f * depth) + tiltX * 12f
+                    val ry = p * (h + 22f) - 16f
+                    val len = 9f + depth * 6f
                     drawLine(
-                        color = OceanGlowCyan.copy(alpha = 0.18f + depth * 0.18f),
+                        color = OceanGlowCyan.copy(alpha = 0.22f + depth * 0.18f),
                         start = Offset(rx, ry),
-                        end = Offset(rx - 3.5f, ry + len),
-                        strokeWidth = 1.2f + depth * 0.7f,
+                        end = Offset(rx - 3.2f, ry + len),
+                        strokeWidth = 1.2f + depth * 0.65f,
                         cap = StrokeCap.Round
                     )
-                    if (p > 0.88f) {
-                        val rp = (p - 0.88f) / 0.12f
+                    if (p > 0.86f) {
+                        val rp = (p - 0.86f) / 0.14f
                         drawOval(
-                            color = OceanGlowCyan.copy(alpha = (1f - rp) * 0.35f),
-                            topLeft = Offset(rx - 18f * rp, h - 8f - 4f * rp),
-                            size = Size(36f * rp, 8f * rp),
+                            color = OceanGlowCyan.copy(alpha = (1f - rp) * 0.42f),
+                            topLeft = Offset(rx - 16f * rp, h - 7f - 3.5f * rp),
+                            size = Size(32f * rp, 7f * rp),
                             style = Stroke(width = 1.5f)
                         )
                     }
                 }
                 if (isStorm && sin(phase * 4f) > 0.90f) {
-                    drawRect(Color.White.copy(alpha = 0.16f))
+                    drawRect(Color.White.copy(alpha = 0.18f))
                 }
             }
         }
@@ -237,46 +260,43 @@ fun FullBleedWeatherScene(onOpenApp: () -> Unit) {
 }
 
 // =================================================================================
-// 2. PIN & 4. SẠC PIN — FULL-BLEED LIQUID ENERGY / HYPERCHARGE CHAMBER (60/120fps)
+// 2. PIN & SẠC PIN — LIQUID GLASS 3.0 ENERGY CHAMBER (AGSL + TILT GRAVITY SLOSH + W/mAh/SoH)
 // =================================================================================
 @Composable
 fun FullBleedBatteryOrChargingScene(
     snapshot: LiquidIslandStateBus.IslandSnapshot?,
     isChargingMode: Boolean,
+    tiltX: Float = 0f,
+    touchPos: Offset = Offset.Unspecified,
+    touchTriggerId: Long = 0L,
     onOpenApp: () -> Unit
 ) {
     val context = LocalContext.current
-    var batteryPct by remember { mutableIntStateOf(snapshot?.percent?.takeIf { it >= 0 } ?: 80) }
-    var tempC by remember { mutableIntStateOf(34) }
-    var isCharging by remember { mutableStateOf(isChargingMode) }
-    var powerSummary by remember { mutableStateOf("") }
-    var sohText by remember { mutableStateOf<String?>(null) }
+    var deep by remember {
+        mutableStateOf(
+            HardwareTelemetryProvider.DeepBatterySnapshot(
+                percent = snapshot?.percent?.takeIf { it >= 0 } ?: 80,
+                isCharging = isChargingMode,
+                tempC = 34,
+                voltageMv = 4000,
+                currentMa = 0,
+                powerWatts = 0.0,
+                chargeCounterMah = null,
+                sohPercent = null
+            )
+        )
+    }
 
     LaunchedEffect(Unit) {
-        sohText = withContext(Dispatchers.IO) {
-            try {
-                Settings.Secure.getString(context.contentResolver, "pc_sec_user0_ui_soh")?.takeIf { it.isNotBlank() }
-            } catch (_: Throwable) { null }
-        }
         while (isActive) {
-            val snap = withContext(Dispatchers.IO) {
-                val sticky = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-                val lvl = sticky?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
-                val scale = sticky?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
-                val pctVal = if (lvl >= 0 && scale > 0) (lvl * 100 / scale).coerceIn(0, 100) else batteryPct
-                val status = sticky?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
-                val chargingVal = isChargingMode || status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL
-                val tVal = IdleIslandRenderer.getBatteryTemperature(context)
-                val pSummary = IdleIslandRenderer.getBatteryPowerSummary(context)
-                Triple(pctVal, chargingVal, tVal to pSummary)
-            }
-            batteryPct = snap.first
-            isCharging = snap.second
-            tempC = snap.third.first
-            powerSummary = snap.third.second
-            delay(1500)
+            deep = withContext(Dispatchers.IO) { HardwareTelemetryProvider.readDeepBattery(context) }
+            delay(1300)
         }
     }
+
+    val batteryPct = deep.percent
+    val tempC = deep.tempC
+    val isCharging = isChargingMode || deep.isCharging
 
     val primaryColor = when {
         isChargingMode && (snapshot?.wattage ?: 0.0) >= 60.0 -> Color(0xFFFF5E3A)
@@ -296,13 +316,13 @@ fun FullBleedBatteryOrChargingScene(
     val wavePhase by anim.animateFloat(
         initialValue = 0f,
         targetValue = (2.0 * PI).toFloat(),
-        animationSpec = infiniteRepeatable(tween(if (isCharging) 1700 else 2600, easing = LinearEasing), RepeatMode.Restart),
+        animationSpec = infiniteRepeatable(tween(if (isCharging) 1500 else 2200, easing = LinearEasing), RepeatMode.Restart),
         label = "chamberWave"
     )
     val bubbleCycle by anim.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(if (isCharging) 1300 else 2400, easing = LinearEasing), RepeatMode.Restart),
+        animationSpec = infiniteRepeatable(tween(if (isCharging) 1200 else 2100, easing = LinearEasing), RepeatMode.Restart),
         label = "chamberBubbles"
     )
 
@@ -312,62 +332,93 @@ fun FullBleedBatteryOrChargingScene(
     val rimPath = remember { Path() }
 
     Box(modifier = Modifier.fillMaxWidth().height(142.dp)) {
-        // Toàn bộ thẻ là bình chứa 3 lớp sóng chất lỏng + bong bóng năng lượng
+        LiquidCardAgslBackdrop(
+            baseColor = Color(0xFF050F1E),
+            accentA = primaryColor,
+            accentB = secondaryColor,
+            tiltX = tiltX,
+            touchPos = touchPos,
+            touchTriggerId = touchTriggerId
+        )
+
+        // 3 lớp sóng chất lỏng NGHIÊNG THEO TRỌNG LỰC THẬT (tiltX) + viền meniscus bạc + bong bóng khí
         Canvas(modifier = Modifier.fillMaxSize()) {
             val w = size.width
             val h = size.height
-            drawRect(Brush.verticalGradient(listOf(Color(0xFF061121), Color(0xFF081A2E))))
-
-            val fillRatio = (batteryPct / 100f).coerceIn(0.18f, 0.88f)
+            val fillRatio = (batteryPct / 100f).coerceIn(0.20f, 0.85f)
             val baseY = h * (1f - fillRatio)
+            val tiltSlope = tiltX * 0.16f
 
-            // Lớp sóng 3 (sâu nhất)
-            drawWaveLayer(w, h, baseY - 6f, wavePhase * 0.8f + 2.4f, 0.014f, 11f, secondaryColor.copy(alpha = 0.22f), waveBackPath)
-            // Lớp sóng 2 (giữa)
-            drawWaveLayer(w, h, baseY, wavePhase + 1.1f, 0.019f, 9f, primaryColor.copy(alpha = 0.36f), waveMidPath)
-            // Lớp sóng 1 (chính, chuyển sắc rực rỡ)
-            frontPath.reset()
-            frontPath.moveTo(0f, h)
-            val stepPx = 12
+            fun tiltedWaveY(x: Float, yOff: Float, phaseShift: Float, freq: Float, amp: Float): Float {
+                val gravityTilt = (x - w * 0.5f) * tiltSlope
+                return baseY + yOff + gravityTilt + sin(phaseShift + x * freq) * amp
+            }
+
+            // Sóng sâu
+            waveBackPath.reset()
+            waveBackPath.moveTo(0f, h)
             var x = 0
             while (x <= w.toInt()) {
-                val y = baseY + sin(wavePhase * 1.2f + x * 0.022f) * 8f
-                frontPath.lineTo(x.toFloat(), y)
-                x += stepPx
+                waveBackPath.lineTo(x.toFloat(), tiltedWaveY(x.toFloat(), -5f, wavePhase * 0.8f + 2.4f, 0.015f, 9f))
+                x += 12
+            }
+            waveBackPath.lineTo(w, h)
+            waveBackPath.close()
+            drawPath(waveBackPath, secondaryColor.copy(alpha = 0.24f))
+
+            // Sóng giữa
+            waveMidPath.reset()
+            waveMidPath.moveTo(0f, h)
+            x = 0
+            while (x <= w.toInt()) {
+                waveMidPath.lineTo(x.toFloat(), tiltedWaveY(x.toFloat(), 0f, wavePhase + 1.1f, 0.020f, 7.5f))
+                x += 12
+            }
+            waveMidPath.lineTo(w, h)
+            waveMidPath.close()
+            drawPath(waveMidPath, primaryColor.copy(alpha = 0.38f))
+
+            // Sóng chính + meniscus highlight
+            frontPath.reset()
+            rimPath.reset()
+            frontPath.moveTo(0f, h)
+            x = 0
+            while (x <= w.toInt()) {
+                val fy = tiltedWaveY(x.toFloat(), 2f, wavePhase * 1.25f, 0.023f, 6.5f)
+                frontPath.lineTo(x.toFloat(), fy)
+                if (x == 0) rimPath.moveTo(0f, fy) else rimPath.lineTo(x.toFloat(), fy)
+                x += 12
             }
             frontPath.lineTo(w, h)
             frontPath.close()
             drawPath(
                 frontPath,
                 Brush.verticalGradient(
-                    listOf(primaryColor.copy(alpha = 0.72f), secondaryColor.copy(alpha = 0.45f), Color(0xCC04101F)),
-                    startY = baseY - 12f,
+                    listOf(primaryColor.copy(alpha = 0.72f), secondaryColor.copy(alpha = 0.44f), Color(0xBB04101F)),
+                    startY = baseY - 14f,
                     endY = h
                 )
             )
-            // Viền phản sáng bạc dọc đỉnh sóng (Meniscus Highlight)
-            rimPath.reset()
-            x = 0
-            while (x <= w.toInt()) {
-                val y = baseY + sin(wavePhase * 1.2f + x * 0.022f) * 8f
-                if (x == 0) rimPath.moveTo(0f, y) else rimPath.lineTo(x.toFloat(), y)
-                x += stepPx
-            }
-            drawPath(rimPath, Color.White.copy(alpha = 0.45f), style = Stroke(width = 2.2f))
+            drawPath(rimPath, Color.White.copy(alpha = 0.58f), style = Stroke(width = 2.2f))
 
-            // Bong bóng năng lượng bay lên liên tục
-            val bubbleCount = if (isCharging) 16 else 8
+            val bubbleCount = if (isCharging) 18 else 10
             for (i in 0 until bubbleCount) {
                 val p = (bubbleCycle + i * (1f / bubbleCount)) % 1f
-                val bx = w * ((i * 0.193f + 0.06f) % 0.88f) + sin(wavePhase + i) * 8f
+                val bx = w * ((i * 0.193f + 0.06f) % 0.88f) + sin(wavePhase + i) * 7f - tiltX * 14f * p
                 val by = h - p * (h - baseY + 12f)
-                val r = 2.5f + (i % 4) * 1.8f
+                val r = 2.0f + (i % 4) * 1.5f
                 drawCircle(
-                    color = Color.White.copy(alpha = (1f - p) * (if (isCharging) 0.65f else 0.32f)),
+                    color = Color.White.copy(alpha = (1f - p) * (if (isCharging) 0.72f else 0.38f)),
                     radius = r,
                     center = Offset(bx, by)
                 )
             }
+        }
+
+        val liveWattLabel = when {
+            isChargingMode && (snapshot?.wattage ?: 0.0) > 0.5 -> String.format(Locale.US, "+%.1fW", snapshot!!.wattage)
+            kotlin.math.abs(deep.powerWatts) >= 0.2 -> String.format(Locale.US, "%+.1fW", deep.powerWatts)
+            else -> "${tempC}°C"
         }
 
         Column(
@@ -378,7 +429,7 @@ fun FullBleedBatteryOrChargingScene(
                 Column {
                     Text(
                         text = if (isChargingMode) (snapshot?.tierName?.ifBlank { "ĐANG SẠC NĂNG LƯỢNG" } ?: "ĐANG SẠC").uppercase()
-                        else "NĂNG LƯỢNG & NHIỆT ĐỘ PIN",
+                        else "NĂNG LƯỢNG & CÔNG SUẤT PIN",
                         color = secondaryColor,
                         fontSize = 9.5.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -394,10 +445,8 @@ fun FullBleedBatteryOrChargingScene(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = if (isChargingMode && (snapshot?.wattage ?: 0.0) > 0.5)
-                                String.format(Locale.US, "⚡ %.1fW", snapshot!!.wattage)
-                            else "${tempC}°C",
-                            color = Color.White.copy(alpha = 0.92f),
+                            text = liveWattLabel,
+                            color = Color.White.copy(alpha = 0.94f),
                             fontSize = 15.sp,
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.padding(bottom = 4.dp)
@@ -410,55 +459,50 @@ fun FullBleedBatteryOrChargingScene(
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 FrostedMetricChip("Nhiệt độ", "${tempC}°C", Modifier.weight(1f))
                 FrostedMetricChip(
-                    label = if (isChargingMode) "Đầy pin" else "Trạng thái",
+                    label = if (isChargingMode && !snapshot?.etaText.isNullOrBlank()) "Đầy pin" else "Dung lượng",
                     value = if (isChargingMode && !snapshot?.etaText.isNullOrBlank()) snapshot!!.etaText
-                    else powerSummary.ifBlank { if (isCharging) "Đang sạc" else "Đang dùng" }.take(12),
+                    else deep.chargeCounterMah?.let { "${it} mAh" } ?: "${deep.voltageMv} mV",
                     modifier = Modifier.weight(1f)
                 )
-                FrostedMetricChip("Sức khỏe", sohText?.let { "$it%" } ?: if (tempC < 38) "Tốt" else "Ấm", Modifier.weight(1f))
+                FrostedMetricChip("Sức khỏe", deep.sohPercent?.let { "SoH $it%" } ?: if (tempC < 38) "Tốt" else "Ấm", Modifier.weight(1f))
             }
         }
     }
 }
 
 // =================================================================================
-// 3. RAM — FULL-BLEED FLUID MEMORY CORE + LIVE SPARKLINE (60/120fps)
+// 3. RAM & ZRAM — LIQUID GLASS 3.0 NEURAL MEMORY CORE (AGSL + LIVE SPARKLINE + ZRAM)
 // =================================================================================
 @Composable
-fun FullBleedRamScene(onOpenApp: () -> Unit) {
+fun FullBleedRamScene(
+    tiltX: Float = 0f,
+    touchPos: Offset = Offset.Unspecified,
+    touchTriggerId: Long = 0L,
+    onOpenApp: () -> Unit
+) {
     val context = LocalContext.current
-    var usedGb by remember { mutableFloatStateOf(5.2f) }
-    var totalGb by remember { mutableFloatStateOf(12.0f) }
+    var mem by remember {
+        mutableStateOf(HardwareTelemetryProvider.MemAndZramSnapshot(5.2f, 12.0f, 6.8f, 1.8f, 8.0f))
+    }
     val history = remember { mutableStateListOf(0.42f, 0.45f, 0.44f, 0.48f, 0.46f, 0.49f, 0.47f, 0.50f) }
 
     LaunchedEffect(Unit) {
-        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
         while (isActive) {
-            if (am != null) {
-                val (tGb, uGb) = withContext(Dispatchers.IO) {
-                    val mi = ActivityManager.MemoryInfo()
-                    am.getMemoryInfo(mi)
-                    val total = (mi.totalMem / (1024f * 1024f * 1024f)).coerceAtLeast(1f)
-                    val used = ((mi.totalMem - mi.availMem) / (1024f * 1024f * 1024f)).coerceIn(0f, total)
-                    total to used
-                }
-                totalGb = tGb
-                usedGb = uGb
-                val r = (usedGb / totalGb).coerceIn(0.08f, 0.96f)
-                if (history.size >= 16) history.removeAt(0)
-                history.add(r)
-            }
+            val snap = withContext(Dispatchers.IO) { HardwareTelemetryProvider.readMemAndZram(context) }
+            mem = snap
+            val r = (snap.ramUsedGb / snap.ramTotalGb.coerceAtLeast(1f)).coerceIn(0.08f, 0.96f)
+            if (history.size >= 16) history.removeAt(0)
+            history.add(r)
             delay(1200)
         }
     }
 
-    val ratio = (usedGb / totalGb).coerceIn(0.05f, 0.98f)
-    val pct = (ratio * 100).toInt()
+    val pct = mem.ramPercent
     val anim = rememberInfiniteTransition(label = "ramCore")
     val phase by anim.animateFloat(
         initialValue = 0f,
         targetValue = (2.0 * PI).toFloat(),
-        animationSpec = infiniteRepeatable(tween(2600, easing = LinearEasing), RepeatMode.Restart),
+        animationSpec = infiniteRepeatable(tween(2400, easing = LinearEasing), RepeatMode.Restart),
         label = "ramPhase"
     )
 
@@ -466,51 +510,60 @@ fun FullBleedRamScene(onOpenApp: () -> Unit) {
     val ramLinePath = remember { Path() }
 
     Box(modifier = Modifier.fillMaxWidth().height(142.dp)) {
+        LiquidCardAgslBackdrop(
+            baseColor = Color(0xFF040C1B),
+            accentA = OceanGlowPrimary,
+            accentB = OceanGlowCyan,
+            tiltX = tiltX,
+            touchPos = touchPos,
+            touchTriggerId = touchTriggerId
+        )
+
         Canvas(modifier = Modifier.fillMaxSize()) {
             val w = size.width
             val h = size.height
-            drawRect(Brush.verticalGradient(listOf(Color(0xFF040D1C), Color(0xFF071D38), Color(0xFF030B18))))
 
-            // Hệ vòng đồng tâm phát sáng góc phải
-            val orbCenter = Offset(w * 0.80f, h * 0.34f)
+            val orbCenter = Offset(w * (0.80f + tiltX * 0.05f), h * 0.34f)
             for (ring in 1..4) {
-                val r = (16f + ring * 15f) + sin(phase + ring * 0.8f) * 3.5f
+                val r = (15f + ring * 14f) + sin(phase + ring * 0.8f) * 3.5f
                 drawCircle(
-                    color = OceanGlowCyan.copy(alpha = 0.24f / ring),
+                    color = OceanGlowCyan.copy(alpha = 0.28f / ring),
                     radius = r,
                     center = orbCenter,
                     style = Stroke(width = 1.8f)
                 )
             }
             drawCircle(
-                brush = Brush.radialGradient(listOf(OceanGlowCyan.copy(alpha = 0.55f), Color.Transparent), center = orbCenter, radius = 44f),
-                radius = 44f,
+                brush = Brush.radialGradient(listOf(OceanGlowCyan.copy(alpha = 0.58f), Color.Transparent), center = orbCenter, radius = 42f),
+                radius = 42f,
                 center = orbCenter
             )
 
-            // Đồ thị sóng lưu lượng RAM chất lỏng chạy ngang toàn thẻ (tái sử dụng Path 120fps)
             val pts = history.toList()
             if (pts.size >= 2) {
                 ramAreaPath.reset()
+                ramLinePath.reset()
                 ramAreaPath.moveTo(0f, h)
+                var lastX = 0f
+                var lastY = h * 0.5f
                 pts.forEachIndexed { idx, v ->
                     val x = w * (idx.toFloat() / (pts.size - 1))
-                    val y = h * (0.86f - v * 0.42f) + sin(phase + idx * 0.6f) * 4f
+                    val y = h * (0.84f - v * 0.42f) + sin(phase + idx * 0.6f) * 3.5f
                     ramAreaPath.lineTo(x, y)
+                    if (idx == 0) ramLinePath.moveTo(x, y) else ramLinePath.lineTo(x, y)
+                    lastX = x
+                    lastY = y
                 }
                 ramAreaPath.lineTo(w, h)
                 ramAreaPath.close()
                 drawPath(
                     ramAreaPath,
-                    Brush.verticalGradient(listOf(OceanGlowPrimary.copy(alpha = 0.45f), OceanGlowCyan.copy(alpha = 0.14f), Color.Transparent))
+                    Brush.verticalGradient(listOf(OceanGlowPrimary.copy(alpha = 0.48f), OceanGlowCyan.copy(alpha = 0.14f), Color.Transparent))
                 )
-                ramLinePath.reset()
-                pts.forEachIndexed { idx, v ->
-                    val x = w * (idx.toFloat() / (pts.size - 1))
-                    val y = h * (0.86f - v * 0.42f) + sin(phase + idx * 0.6f) * 4f
-                    if (idx == 0) ramLinePath.moveTo(x, y) else ramLinePath.lineTo(x, y)
-                }
-                drawPath(ramLinePath, OceanGlowCyan.copy(alpha = 0.85f), style = Stroke(width = 2.5f, cap = StrokeCap.Round))
+                drawPath(ramLinePath, OceanGlowCyan.copy(alpha = 0.90f), style = Stroke(width = 2.4f, cap = StrokeCap.Round))
+                // Chấm neon sống phát xung ở điểm dữ liệu cuối
+                drawCircle(OceanGlowCyan.copy(alpha = 0.38f), radius = 7f + sin(phase * 2f) * 2f, center = Offset(lastX - 4f, lastY))
+                drawCircle(Color.White, radius = 3f, center = Offset(lastX - 4f, lastY))
             }
         }
 
@@ -521,7 +574,7 @@ fun FullBleedRamScene(onOpenApp: () -> Unit) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Top) {
                 Column {
                     Text(
-                        text = "BỘ NHỚ HỆ THỐNG (LIVE)",
+                        text = "BỘ NHỚ RAM & ZRAM (LIVE)",
                         color = OceanGlowCyan,
                         fontSize = 9.5.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -529,7 +582,7 @@ fun FullBleedRamScene(onOpenApp: () -> Unit) {
                     )
                     Row(verticalAlignment = Alignment.Bottom) {
                         Text(
-                            text = String.format(Locale.US, "%.1f GB", usedGb),
+                            text = String.format(Locale.US, "%.1f GB", mem.ramUsedGb),
                             color = Color.White,
                             fontSize = 30.sp,
                             fontWeight = FontWeight.Light,
@@ -549,9 +602,354 @@ fun FullBleedRamScene(onOpenApp: () -> Unit) {
             }
 
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                FrostedMetricChip("Còn trống", String.format(Locale.US, "%.1f GB", (totalGb - usedGb).coerceAtLeast(0f)), Modifier.weight(1f))
-                FrostedMetricChip("Tổng RAM", String.format(Locale.US, "%.0f GB", totalGb), Modifier.weight(1f))
+                FrostedMetricChip("Còn trống", String.format(Locale.US, "%.1f GB", mem.ramAvailGb), Modifier.weight(1f))
+                FrostedMetricChip(
+                    label = if (mem.zramTotalGb > 0.1f) "ZRAM mở rộng" else "Tổng RAM",
+                    value = if (mem.zramTotalGb > 0.1f)
+                        String.format(Locale.US, "%.1f/%.0fG", mem.zramUsedGb, mem.zramTotalGb)
+                    else String.format(Locale.US, "%.0f GB", mem.ramTotalGb),
+                    modifier = Modifier.weight(1f)
+                )
                 FrostedMetricChip("Tải", if (pct < 70) "Mượt mà" else if (pct < 85) "Trung bình" else "Cao", Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+// =================================================================================
+// 4. CPU / GPU & TẦN SỐ QUÉT — LIQUID SILICON HUD (8-CORE LIVE MHZ + THERMAL + HZ)
+// =================================================================================
+@Composable
+fun FullBleedSystemPerfScene(
+    tiltX: Float = 0f,
+    touchPos: Offset = Offset.Unspecified,
+    touchTriggerId: Long = 0L,
+    onOpenApp: () -> Unit
+) {
+    val context = LocalContext.current
+    var perf by remember {
+        mutableStateOf(
+            HardwareTelemetryProvider.SystemPerfSnapshot(
+                cores = emptyList(),
+                maxCurMhz = 1800,
+                refreshRateHz = 120,
+                thermal = HardwareTelemetryProvider.ThermalSnapshot(null, null, 35f, "Ổn định"),
+                storageFreeGb = 64f,
+                storageTotalGb = 256f
+            )
+        )
+    }
+
+    LaunchedEffect(Unit) {
+        while (isActive) {
+            perf = withContext(Dispatchers.IO) { HardwareTelemetryProvider.readSystemPerf(context) }
+            delay(1000)
+        }
+    }
+
+    val cpuHot = (perf.thermal.cpuMaxC ?: 0f) >= 75f
+    val accentA = if (cpuHot) CoralRed else AppleOrange
+    val accentB = Color(0xFFFDE047)
+
+    Box(modifier = Modifier.fillMaxWidth().height(142.dp)) {
+        LiquidCardAgslBackdrop(
+            baseColor = Color(0xFF140A05),
+            accentA = accentA,
+            accentB = accentB,
+            tiltX = tiltX,
+            touchPos = touchPos,
+            touchTriggerId = touchTriggerId
+        )
+
+        // Biểu đồ cột lỏng 8 nhân CPU chạy trực tiếp ở nửa phải thẻ
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+            val cores = perf.cores.take(8)
+            if (cores.isNotEmpty()) {
+                val areaWidth = w * 0.36f
+                val startX = w - areaWidth - 16f
+                val gap = 5f
+                val barW = ((areaWidth - gap * (cores.size - 1)) / cores.size).coerceAtLeast(4f)
+                val maxBarH = h * 0.42f
+                val baseY = h * 0.54f
+                cores.forEachIndexed { idx, core ->
+                    val bh = (maxBarH * core.loadRatio).coerceAtLeast(8f)
+                    val bx = startX + idx * (barW + gap)
+                    drawRoundRect(
+                        brush = Brush.verticalGradient(
+                            listOf(accentB.copy(alpha = 0.92f), accentA.copy(alpha = 0.55f)),
+                            startY = baseY - bh,
+                            endY = baseY
+                        ),
+                        topLeft = Offset(bx, baseY - bh),
+                        size = Size(barW, bh),
+                        cornerRadius = CornerRadius(barW / 2f, barW / 2f)
+                    )
+                }
+            }
+        }
+
+        Column(
+            modifier = Modifier.fillMaxSize().padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 14.dp),
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Top) {
+                Column {
+                    Text(
+                        text = "XUNG NHỊP CPU (${perf.cores.size.coerceAtLeast(8)} NHÂN)",
+                        color = accentB,
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 1.sp
+                    )
+                    Row(verticalAlignment = Alignment.Bottom) {
+                        Text(
+                            text = if (perf.maxCurMhz > 0) String.format(Locale.US, "%.2f", perf.maxCurMhz / 1000f) else "--",
+                            color = Color.White,
+                            fontSize = 30.sp,
+                            fontWeight = FontWeight.Light,
+                            lineHeight = 34.sp
+                        )
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text(
+                            text = "GHz • ${perf.refreshRateHz}Hz",
+                            color = accentB.copy(alpha = 0.95f),
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(bottom = 4.dp)
+                        )
+                    }
+                }
+                SceneCornerIcon(Icons.AutoMirrored.Filled.OpenInNew, Color.White.copy(alpha = 0.85f), onOpenApp)
+            }
+
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FrostedMetricChip(
+                    label = "Nhiệt CPU",
+                    value = perf.thermal.cpuMaxC?.let { String.format(Locale.US, "%.0f°C", it) } ?: perf.thermal.statusLabel,
+                    modifier = Modifier.weight(1f)
+                )
+                FrostedMetricChip(
+                    label = "Nhiệt GPU",
+                    value = perf.thermal.gpuMaxC?.let { String.format(Locale.US, "%.0f°C", it) }
+                        ?: perf.thermal.batteryC?.let { String.format(Locale.US, "Pin %.0f°", it) } ?: "${perf.refreshRateHz} Hz",
+                    modifier = Modifier.weight(1f)
+                )
+                FrostedMetricChip(
+                    label = "Bộ nhớ trống",
+                    value = String.format(Locale.US, "%.0f/%.0fG", perf.storageFreeGb, perf.storageTotalGb),
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+    }
+}
+
+// =================================================================================
+// 5. TỐC ĐỘ MẠNG & PING GAME — LIQUID DATA STREAM (DUAL WAVE + LIVE TCP PING)
+// =================================================================================
+@Composable
+fun FullBleedNetworkScene(
+    tiltX: Float = 0f,
+    touchPos: Offset = Offset.Unspecified,
+    touchTriggerId: Long = 0L,
+    onOpenApp: () -> Unit
+) {
+    val context = LocalContext.current
+    var net by remember {
+        mutableStateOf(HardwareTelemetryProvider.NetworkSpeedSnapshot(0L, 0L, "Wi-Fi", 0, null))
+    }
+    val downHistory = remember { mutableStateListOf(0.10f, 0.14f, 0.12f, 0.18f, 0.15f, 0.22f, 0.16f, 0.20f) }
+    val upHistory = remember { mutableStateListOf(0.06f, 0.08f, 0.07f, 0.09f, 0.08f, 0.11f, 0.08f, 0.10f) }
+
+    LaunchedEffect(Unit) {
+        while (isActive) {
+            val snap = withContext(Dispatchers.IO) { HardwareTelemetryProvider.readNetworkSpeed(context, measurePing = true) }
+            net = snap
+            val dNorm = (snap.rxBytesPerSec / 3_000_000f).coerceIn(0.06f, 0.95f)
+            val uNorm = (snap.txBytesPerSec / 1_500_000f).coerceIn(0.04f, 0.75f)
+            if (downHistory.size >= 16) downHistory.removeAt(0)
+            if (upHistory.size >= 16) upHistory.removeAt(0)
+            downHistory.add(dNorm)
+            upHistory.add(uNorm)
+            delay(1000)
+        }
+    }
+
+    val pingColor = when {
+        net.pingMs == null -> TextSecondary
+        net.pingMs!! <= 45 -> AppleGreen
+        net.pingMs!! <= 95 -> AppleOrange
+        else -> CoralRed
+    }
+    val downPath = remember { Path() }
+    val upPath = remember { Path() }
+
+    Box(modifier = Modifier.fillMaxWidth().height(142.dp)) {
+        LiquidCardAgslBackdrop(
+            baseColor = Color(0xFF041022),
+            accentA = OceanGlowCyan,
+            accentB = Color(0xFF8B5CF6),
+            tiltX = tiltX,
+            touchPos = touchPos,
+            touchTriggerId = touchTriggerId
+        )
+
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+            fun drawStream(pts: List<Float>, path: Path, color: Color) {
+                if (pts.size < 2) return
+                path.reset()
+                pts.forEachIndexed { idx, v ->
+                    val x = w * (idx.toFloat() / (pts.size - 1))
+                    val y = h * (0.86f - v * 0.45f)
+                    if (idx == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                }
+                drawPath(path, color, style = Stroke(width = 2.4f, cap = StrokeCap.Round))
+            }
+            drawStream(upHistory.toList(), upPath, Color(0xFFA78BFA).copy(alpha = 0.72f))
+            drawStream(downHistory.toList(), downPath, OceanGlowCyan.copy(alpha = 0.90f))
+        }
+
+        Column(
+            modifier = Modifier.fillMaxSize().padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 14.dp),
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Top) {
+                Column {
+                    Text(
+                        text = "${net.networkType.uppercase()} • TỐC ĐỘ TRỰC TIẾP",
+                        color = OceanGlowCyan,
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 1.sp
+                    )
+                    Row(verticalAlignment = Alignment.Bottom) {
+                        Text(
+                            text = "↓ ${HardwareTelemetryProvider.formatSpeedCompact(net.rxBytesPerSec)}",
+                            color = Color.White,
+                            fontSize = 27.sp,
+                            fontWeight = FontWeight.Light,
+                            lineHeight = 32.sp
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = net.pingMs?.let { "${it} ms" } ?: "-- ms",
+                            color = pingColor,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(bottom = 3.dp)
+                        )
+                    }
+                }
+                SceneCornerIcon(Icons.AutoMirrored.Filled.OpenInNew, Color.White.copy(alpha = 0.85f), onOpenApp)
+            }
+
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FrostedMetricChip("Tải lên", "↑ ${HardwareTelemetryProvider.formatSpeedCompact(net.txBytesPerSec)}", Modifier.weight(1f))
+                FrostedMetricChip("Ping 1.1.1.1", net.pingMs?.let { "${it} ms" } ?: "Đang đo", Modifier.weight(1f))
+                FrostedMetricChip(
+                    label = "Băng thông",
+                    value = if (net.linkSpeedMbps > 0) "${net.linkSpeedMbps} Mbps" else net.networkType,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+    }
+}
+
+// =================================================================================
+// 6. ĐỒNG HỒ GIÂY & BÁO THỨC — LIQUID CHRONOMETER
+// =================================================================================
+@Composable
+fun FullBleedClockScene(
+    tiltX: Float = 0f,
+    touchPos: Offset = Offset.Unspecified,
+    touchTriggerId: Long = 0L,
+    onOpenApp: () -> Unit
+) {
+    val context = LocalContext.current
+    var clock by remember { mutableStateOf(HardwareTelemetryProvider.readClockAndAlarm(context)) }
+
+    LaunchedEffect(Unit) {
+        while (isActive) {
+            clock = HardwareTelemetryProvider.readClockAndAlarm(context)
+            delay(500)
+        }
+    }
+
+    val anim = rememberInfiniteTransition(label = "clockLiquid")
+    val wave by anim.animateFloat(
+        initialValue = 0f,
+        targetValue = (2.0 * PI).toFloat(),
+        animationSpec = infiniteRepeatable(tween(2600, easing = LinearEasing), RepeatMode.Restart),
+        label = "clockWave"
+    )
+
+    Box(modifier = Modifier.fillMaxWidth().height(142.dp)) {
+        LiquidCardAgslBackdrop(
+            baseColor = Color(0xFF0A081E),
+            accentA = Color(0xFF7C3AED),
+            accentB = OceanGlowCyan,
+            tiltX = tiltX,
+            touchPos = touchPos,
+            touchTriggerId = touchTriggerId
+        )
+
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            drawWaveLayer(size.width, size.height, size.height * 0.78f, wave, 0.02f, 6f, Color(0xFF8B5CF6).copy(alpha = 0.28f))
+        }
+
+        Column(
+            modifier = Modifier.fillMaxSize().padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 14.dp),
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Top) {
+                Column {
+                    Text(
+                        text = clock.dateText.uppercase(),
+                        color = Color(0xFFC4B5FD),
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 1.sp
+                    )
+                    Row(verticalAlignment = Alignment.Bottom) {
+                        Text(
+                            text = clock.timeMain,
+                            color = Color.White,
+                            fontSize = 34.sp,
+                            fontWeight = FontWeight.Light,
+                            lineHeight = 36.sp
+                        )
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text(
+                            text = ":${clock.seconds}",
+                            color = OceanGlowCyan,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(bottom = 4.dp)
+                        )
+                    }
+                }
+                SceneCornerIcon(Icons.Default.Alarm, Color.White.copy(alpha = 0.88f)) {
+                    try {
+                        context.startActivity(
+                            Intent(android.provider.AlarmClock.ACTION_SHOW_ALARMS).apply {
+                                flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                            }
+                        )
+                    } catch (_: Throwable) {
+                        onOpenApp()
+                    }
+                }
+            }
+
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FrostedMetricChip("Báo thức", clock.nextAlarmText ?: "Chưa đặt", Modifier.weight(1f))
+                FrostedMetricChip("Tiến độ ngày", "${(clock.dayProgress * 100).toInt()}%", Modifier.weight(1f))
+                FrostedMetricChip("Trạng thái", "Đang chạy", Modifier.weight(1f))
             }
         }
     }

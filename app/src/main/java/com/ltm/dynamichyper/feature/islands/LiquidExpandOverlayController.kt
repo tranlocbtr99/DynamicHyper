@@ -11,11 +11,16 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.WindowManager
 import android.widget.FrameLayout
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -23,6 +28,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
@@ -72,7 +78,7 @@ object LiquidExpandOverlayController {
 
     fun show(context: Context, forcedStyle: String? = null) {
         val appCtx = context.applicationContext
-        val isProStyle = forcedStyle == "weather" || forcedStyle == "battery_temp" || forcedStyle == "ram_usage"
+        val isProStyle = IdleIslandManager.isProAnimatedStyle(forcedStyle)
         if (isProStyle && !LicenseManager.hasAccess(ProFeature.ANIMATED_IDLE_STYLES)) {
             openMainApp(appCtx)
             return
@@ -275,6 +281,31 @@ private fun FloatingLiquidExpandCard(
     var isClosing by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
+    val proScenes = IdleIslandManager.PRO_ANIMATED_STYLES
+    val isSwipeableTelemetry = IdleIslandManager.isProAnimatedStyle(forcedStyle) ||
+        (forcedStyle == null && (busSnapshot == null ||
+            busSnapshot?.kind == LiquidIslandStateBus.IslandKind.IDLE_WEATHER ||
+            busSnapshot?.kind == LiquidIslandStateBus.IslandKind.IDLE_BATTERY ||
+            busSnapshot?.kind == LiquidIslandStateBus.IslandKind.IDLE_RAM))
+
+    var activeSceneIndex by remember(forcedStyle) {
+        val idx = when (forcedStyle) {
+            in proScenes -> proScenes.indexOf(forcedStyle)
+            else -> when (busSnapshot?.kind) {
+                LiquidIslandStateBus.IslandKind.IDLE_BATTERY -> 1
+                LiquidIslandStateBus.IslandKind.IDLE_RAM -> 2
+                else -> 0
+            }
+        }
+        mutableIntStateOf(idx.coerceIn(0, proScenes.lastIndex))
+    }
+
+    val tiltX = rememberDeviceTiltX()
+    var touchPos by remember { mutableStateOf(Offset.Unspecified) }
+    var touchTriggerId by remember { mutableLongStateOf(0L) }
+    var dragOffsetY by remember { mutableFloatStateOf(0f) }
+    var dragAccumX by remember { mutableFloatStateOf(0f) }
+
     fun dismissSmooth() {
         if (isClosing) return
         isClosing = true
@@ -291,7 +322,7 @@ private fun FloatingLiquidExpandCard(
     }
 
     val scale by animateFloatAsState(
-        targetValue = if (visible) 1f else 0.78f,
+        targetValue = if (visible) 1f else 0.76f,
         animationSpec = LiquidSprings.droplet(),
         label = "floatingExpandScale"
     )
@@ -299,6 +330,11 @@ private fun FloatingLiquidExpandCard(
         targetValue = if (visible) 1f else 0f,
         animationSpec = tween(130),
         label = "floatingExpandAlpha"
+    )
+    val elasticY by animateFloatAsState(
+        targetValue = dragOffsetY.coerceIn(-24f, 18f),
+        animationSpec = LiquidSprings.droplet(),
+        label = "floatingElasticY"
     )
 
     Box(
@@ -314,15 +350,49 @@ private fun FloatingLiquidExpandCard(
                 .fillMaxWidth()
                 .widthIn(max = 316.dp)
                 .graphicsLayer {
-                    scaleX = scale
-                    scaleY = scale
+                    val stretchY = 1f + (elasticY / 380f).coerceIn(-0.06f, 0.05f)
+                    val stretchX = 1f - (elasticY / 760f).coerceIn(-0.03f, 0.03f)
+                    scaleX = scale * stretchX
+                    scaleY = scale * stretchY
+                    translationY = elasticY
                     this.alpha = alpha
                     transformOrigin = TransformOrigin(0.5f, 0f)
                 }
                 .pointerInput(Unit) {
-                    detectVerticalDragGestures { _, dragAmount ->
-                        if (dragAmount < -14f) dismissSmooth()
+                    detectTapGestures { pos ->
+                        touchPos = pos
+                        touchTriggerId++
                     }
+                }
+                .pointerInput(isSwipeableTelemetry) {
+                    detectDragGestures(
+                        onDragStart = { startPos ->
+                            touchPos = startPos
+                            touchTriggerId++
+                            dragAccumX = 0f
+                        },
+                        onDragEnd = {
+                            if (dragOffsetY < -18f) {
+                                dismissSmooth()
+                            } else if (isSwipeableTelemetry && kotlin.math.abs(dragAccumX) > 48f) {
+                                activeSceneIndex = if (dragAccumX < 0f) {
+                                    (activeSceneIndex + 1) % proScenes.size
+                                } else {
+                                    (activeSceneIndex - 1 + proScenes.size) % proScenes.size
+                                }
+                            }
+                            dragOffsetY = 0f
+                            dragAccumX = 0f
+                        },
+                        onDragCancel = {
+                            dragOffsetY = 0f
+                            dragAccumX = 0f
+                        },
+                        onDrag = { _, dragAmount ->
+                            dragOffsetY = (dragOffsetY + dragAmount.y * 0.45f).coerceIn(-36f, 22f)
+                            dragAccumX += dragAmount.x
+                        }
+                    )
                 }
                 .clip(cardShape)
                 .border(
@@ -331,42 +401,72 @@ private fun FloatingLiquidExpandCard(
                     shape = cardShape
                 )
         ) {
-            when {
-                forcedStyle == "weather" -> FullBleedWeatherScene(onOpenApp = onOpenApp)
-                forcedStyle == "battery_temp" -> FullBleedBatteryOrChargingScene(null, isChargingMode = false, onOpenApp = onOpenApp)
-                forcedStyle == "ram_usage" -> FullBleedRamScene(onOpenApp = onOpenApp)
-                busSnapshot != null -> {
-                    val snap = busSnapshot!!
-                    when (snap.kind) {
-                        LiquidIslandStateBus.IslandKind.IDLE_WEATHER -> FullBleedWeatherScene(onOpenApp = onOpenApp)
-                        LiquidIslandStateBus.IslandKind.IDLE_BATTERY -> FullBleedBatteryOrChargingScene(snap, isChargingMode = false, onOpenApp = onOpenApp)
-                        LiquidIslandStateBus.IslandKind.IDLE_RAM -> FullBleedRamScene(onOpenApp = onOpenApp)
-                        LiquidIslandStateBus.IslandKind.CHARGING -> FullBleedBatteryOrChargingScene(snap, isChargingMode = true, onOpenApp = onOpenApp)
-                        LiquidIslandStateBus.IslandKind.MEDIA -> FullBleedMediaScene(snap, onDismiss = { dismissSmooth() })
-                        LiquidIslandStateBus.IslandKind.NOTIFICATION -> FullBleedNotificationScene(snap, onDismiss = { dismissSmooth() })
-                        LiquidIslandStateBus.IslandKind.CALL -> FullBleedCallScene(snap, onDismiss = { dismissSmooth() })
-                        else -> FullBleedSystemStatusScene(snap, onOpenApp = onOpenApp)
+            if (isSwipeableTelemetry) {
+                val activeKey = proScenes[activeSceneIndex]
+                AnimatedContent(
+                    targetState = activeKey,
+                    transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(140)) },
+                    label = "liquidTelemetryPager"
+                ) { styleKey ->
+                    when (styleKey) {
+                        "weather" -> FullBleedWeatherScene(tiltX, touchPos, touchTriggerId, onOpenApp)
+                        "battery_temp" -> FullBleedBatteryOrChargingScene(null, false, tiltX, touchPos, touchTriggerId, onOpenApp)
+                        "ram_usage" -> FullBleedRamScene(tiltX, touchPos, touchTriggerId, onOpenApp)
+                        "system_perf" -> FullBleedSystemPerfScene(tiltX, touchPos, touchTriggerId, onOpenApp)
+                        "network_speed" -> FullBleedNetworkScene(tiltX, touchPos, touchTriggerId, onOpenApp)
+                        "clock_alarm" -> FullBleedClockScene(tiltX, touchPos, touchTriggerId, onOpenApp)
+                        else -> FullBleedWeatherScene(tiltX, touchPos, touchTriggerId, onOpenApp)
                     }
                 }
-                else -> FullBleedWeatherScene(onOpenApp = onOpenApp)
+            } else {
+                val snap = busSnapshot
+                when (snap?.kind) {
+                    LiquidIslandStateBus.IslandKind.CHARGING -> FullBleedBatteryOrChargingScene(snap, true, tiltX, touchPos, touchTriggerId, onOpenApp)
+                    LiquidIslandStateBus.IslandKind.MEDIA -> FullBleedMediaScene(snap, onDismiss = { dismissSmooth() })
+                    LiquidIslandStateBus.IslandKind.NOTIFICATION -> FullBleedNotificationScene(snap, onDismiss = { dismissSmooth() })
+                    LiquidIslandStateBus.IslandKind.CALL -> FullBleedCallScene(snap, onDismiss = { dismissSmooth() })
+                    else -> if (snap != null) FullBleedSystemStatusScene(snap, onOpenApp = onOpenApp) else FullBleedWeatherScene(tiltX, touchPos, touchTriggerId, onOpenApp)
+                }
             }
 
-            // Vùng chạm gọn ở cạnh dưới để bấm/vuốt thu gọn dễ dàng
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .size(width = 76.dp, height = 18.dp)
-                    .liquidPress(onClick = { dismissSmooth() }),
-                contentAlignment = Alignment.BottomCenter
-            ) {
+            // Hàng chấm chuyển nhanh 6 cảnh PRO (hoặc thanh kéo thu gọn) ở cạnh dưới
+            if (isSwipeableTelemetry) {
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 3.5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    proScenes.forEachIndexed { index, _ ->
+                        val active = index == activeSceneIndex
+                        Box(
+                            modifier = Modifier
+                                .height(3.5.dp)
+                                .width(if (active) 14.dp else 4.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = if (active) 0.85f else 0.30f))
+                                .liquidPress(onClick = { activeSceneIndex = index })
+                        )
+                    }
+                }
+            } else {
                 Box(
                     modifier = Modifier
-                        .padding(bottom = 4.dp)
-                        .width(34.dp)
-                        .height(3.dp)
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.42f))
-                )
+                        .align(Alignment.BottomCenter)
+                        .size(width = 76.dp, height = 18.dp)
+                        .liquidPress(onClick = { dismissSmooth() }),
+                    contentAlignment = Alignment.BottomCenter
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .padding(bottom = 4.dp)
+                            .width(34.dp)
+                            .height(3.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.42f))
+                    )
+                }
             }
         }
     }

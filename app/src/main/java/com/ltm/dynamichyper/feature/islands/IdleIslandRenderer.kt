@@ -80,6 +80,15 @@ object IdleIslandRenderer {
                 val color = batteryTempColor(temp)
                 drawThermometerVector(canvas, cx, cy, 1.0f, color)
             }
+            "system_perf" -> {
+                drawCpuChipVector(canvas, cx, cy, 1.0f, Color.parseColor("#FF9F0A"))
+            }
+            "network_speed" -> {
+                drawNetworkWavesVector(canvas, cx, cy, 1.0f, Color.parseColor("#38BDF8"))
+            }
+            "clock_alarm" -> {
+                drawClockVector(canvas, cx, cy, 1.0f, Color.parseColor("#A78BFA"))
+            }
         }
         return bmp
     }
@@ -117,6 +126,18 @@ object IdleIslandRenderer {
             "ram_usage" -> {
                 drawLiquidGlassBadge(canvas, center, "#0F172A", "#0284C7", "#38BDF8")
                 drawRamChipVector(canvas, center, center, 0.85f, Color.WHITE)
+            }
+            "system_perf" -> {
+                drawLiquidGlassBadge(canvas, center, "#451A03", "#D97706", "#FBBF24")
+                drawCpuChipVector(canvas, center, center, 0.85f, Color.WHITE)
+            }
+            "network_speed" -> {
+                drawLiquidGlassBadge(canvas, center, "#0C4A6E", "#0284C7", "#38BDF8")
+                drawNetworkWavesVector(canvas, center, center, 0.85f, Color.WHITE)
+            }
+            "clock_alarm" -> {
+                drawLiquidGlassBadge(canvas, center, "#2E1065", "#7C3AED", "#C4B5FD")
+                drawClockVector(canvas, center, center, 0.85f, Color.WHITE)
             }
             "green_dot" -> {
                 drawLiquidGlassBadge(canvas, center, "#064E3B", "#163322", "#30D158")
@@ -250,6 +271,62 @@ object IdleIslandRenderer {
             RectF(cx - 18f * scale, cy + 1f * scale, cx + 19f * scale, cy + 12f * scale),
             6f * scale, 6f * scale, paint
         )
+    }
+
+    private fun drawCpuChipVector(canvas: Canvas, cx: Float, cy: Float, scale: Float, color: Int) {
+        val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            this.color = color
+            style = Paint.Style.STROKE
+            strokeWidth = 3.4f * scale
+            strokeCap = Paint.Cap.ROUND
+        }
+        val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            this.color = color
+            alpha = 185
+        }
+        val r = 14f * scale
+        canvas.drawRoundRect(RectF(cx - r, cy - r, cx + r, cy + r), 5f * scale, 5f * scale, stroke)
+        canvas.drawRoundRect(RectF(cx - 6f * scale, cy - 6f * scale, cx + 6f * scale, cy + 6f * scale), 2.5f * scale, 2.5f * scale, fill)
+        val pinLen = 6f * scale
+        for (offset in listOf(-7f, 0f, 7f)) {
+            val d = offset * scale
+            canvas.drawLine(cx + d, cy - r - pinLen, cx + d, cy - r, stroke)
+            canvas.drawLine(cx + d, cy + r, cx + d, cy + r + pinLen, stroke)
+            canvas.drawLine(cx - r - pinLen, cy + d, cx - r, cy + d, stroke)
+            canvas.drawLine(cx + r, cy + d, cx + r + pinLen, cy + d, stroke)
+        }
+    }
+
+    private fun drawNetworkWavesVector(canvas: Canvas, cx: Float, cy: Float, scale: Float, color: Int) {
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            this.color = color
+            style = Paint.Style.STROKE
+            strokeWidth = 3.5f * scale
+            strokeCap = Paint.Cap.ROUND
+        }
+        // Hai mũi tên lên/xuống mượt kiểu lưu lượng mạng
+        val leftX = cx - 7f * scale
+        val rightX = cx + 7f * scale
+        canvas.drawLine(leftX, cy - 12f * scale, leftX, cy + 12f * scale, paint)
+        canvas.drawLine(leftX - 6f * scale, cy + 6f * scale, leftX, cy + 12f * scale, paint)
+        canvas.drawLine(leftX + 6f * scale, cy + 6f * scale, leftX, cy + 12f * scale, paint)
+
+        paint.alpha = 195
+        canvas.drawLine(rightX, cy - 12f * scale, rightX, cy + 12f * scale, paint)
+        canvas.drawLine(rightX - 6f * scale, cy - 6f * scale, rightX, cy - 12f * scale, paint)
+        canvas.drawLine(rightX + 6f * scale, cy - 6f * scale, rightX, cy - 12f * scale, paint)
+    }
+
+    private fun drawClockVector(canvas: Canvas, cx: Float, cy: Float, scale: Float, color: Int) {
+        val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            this.color = color
+            style = Paint.Style.STROKE
+            strokeWidth = 3.5f * scale
+            strokeCap = Paint.Cap.ROUND
+        }
+        canvas.drawCircle(cx, cy, 17f * scale, stroke)
+        canvas.drawLine(cx, cy, cx, cy - 10f * scale, stroke)
+        canvas.drawLine(cx, cy, cx + 8f * scale, cy + 4f * scale, stroke)
     }
 
     private fun drawRamChipVector(canvas: Canvas, cx: Float, cy: Float, scale: Float, color: Int) {
