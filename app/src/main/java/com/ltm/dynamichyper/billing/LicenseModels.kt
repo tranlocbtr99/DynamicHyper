@@ -83,8 +83,8 @@ data class PricingPlan(
 data class PlansResponse(
     val trialDays: Int = 3,
     val maxDevices: Int = 1,
-    val bankCode: String = "TCB",
-    val bankAccount: String = "4444444790",
+    val bankCode: String = "MB",
+    val bankAccount: String = "079079189999",
     val bankOwner: String = "TRAN MINH LOC",
     val plans: List<PricingPlan> = defaultPlans()
 ) {
@@ -104,8 +104,8 @@ data class OrderInfo(
     val orderCode: String = "",
     val planType: String = "",
     val amountVnd: Int = 0,
-    val bankCode: String = "TCB",
-    val bankAccount: String = "4444444790",
+    val bankCode: String = "MB",
+    val bankAccount: String = "079079189999",
     val bankOwner: String = "TRAN MINH LOC",
     val transferContent: String = "",
     val qrUrl: String = "",

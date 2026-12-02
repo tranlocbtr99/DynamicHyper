@@ -96,11 +96,10 @@ function buildVietQrUrl(
   amountVnd: number,
   orderCode: string
 ): string {
-  const bankCode = env.BANK_CODE || "TCB";
-  const account = env.BANK_ACCOUNT || "4444444790";
-  const owner = encodeURIComponent(env.BANK_OWNER || "TRAN MINH LOC");
+  const bankCode = env.BANK_CODE || "MB";
+  const account = env.BANK_ACCOUNT || "079079189999";
   const info = encodeURIComponent(orderCode);
-  return `https://img.vietqr.io/image/${bankCode}-${account}-compact2.png?amount=${amountVnd}&addInfo=${info}&accountName=${owner}`;
+  return `https://qr.sepay.vn/img?acc=${account}&bank=${bankCode}&amount=${amountVnd}&des=${info}&template=compact`;
 }
 
 async function issueSignedToken(
@@ -157,8 +156,8 @@ export default {
         return json({
           trialDays: Number(env.TRIAL_DAYS || "3"),
           maxDevices: Number(env.MAX_DEVICES || "1"),
-          bankCode: env.BANK_CODE || "TCB",
-          bankAccount: env.BANK_ACCOUNT || "4444444790",
+          bankCode: env.BANK_CODE || "MB",
+          bankAccount: env.BANK_ACCOUNT || "079079189999",
           bankOwner: env.BANK_OWNER || "TRAN MINH LOC",
           plans: getPlans(env),
         });
@@ -265,8 +264,8 @@ export default {
           orderCode,
           planType: plan.code,
           amountVnd: plan.priceVnd,
-          bankCode: env.BANK_CODE || "TCB",
-          bankAccount: env.BANK_ACCOUNT || "4444444790",
+          bankCode: env.BANK_CODE || "MB",
+          bankAccount: env.BANK_ACCOUNT || "079079189999",
           bankOwner: env.BANK_OWNER || "TRAN MINH LOC",
           transferContent: orderCode,
           qrUrl: buildVietQrUrl(env, plan.priceVnd, orderCode),

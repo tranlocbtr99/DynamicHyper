@@ -10,8 +10,8 @@
     }
   },
   "vars": {
-    "BANK_CODE": "TCB",
-    "BANK_ACCOUNT": "4444444790",
+    "BANK_CODE": "MB",
+    "BANK_ACCOUNT": "079079189999",
     "BANK_OWNER": "TRAN MINH LOC",
     "TRIAL_DAYS": "3",
     "MAX_DEVICES": "1",
