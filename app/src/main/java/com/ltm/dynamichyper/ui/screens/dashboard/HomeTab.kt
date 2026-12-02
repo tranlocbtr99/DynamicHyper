@@ -456,44 +456,17 @@ internal fun HomeTabScreen(
                     HorizontalDivider(color = GlassBorderSubtle)
                     Spacer(modifier = Modifier.height(4.dp))
 
-                    val isA11yRunning = com.ltm.dynamichyper.service.IslandOverlayAccessibilityService.isRunning()
                     LiquidSettingRow(
-                        title = "Thẻ bung hoạt ảnh toàn thẻ (1-Chạm)",
-                        subtitle = if (isA11yRunning) "Đang bật bung 1-Chạm trên Status Bar ✓ (Thời tiết, Pin, RAM, Nhạc, Tin nhắn...)"
-                        else "Bật Trợ năng siêu nhẹ (không đọc màn hình) để chạm 1 lần bung thẳng thẻ hoạt ảnh",
+                        title = "Thẻ bung hoạt ảnh toàn thẻ (60fps)",
+                        subtitle = "Chạm thẻ Đảo (Thời tiết, Pin, RAM) hoặc sân khấu phía trên để mở hoạt ảnh kính lỏng",
                         checked = isAnimatedIdleExpand,
                         onCheckedChange = { enabled ->
                             scope.launch {
                                 prefs.setAnimatedIdleExpandEnabled(enabled)
                                 IdleIslandManager.showIdleIsland(context, idleWidth, idleStyle, force = true)
-                                com.ltm.dynamichyper.feature.islands.IslandTapInterceptor.sync(context)
                             }
                         }
                     )
-                    if (isAnimatedIdleExpand && !isA11yRunning) {
-                        Spacer(modifier = Modifier.height(8.dp))
-                        LiquidActionPill(
-                            text = "Bật Trợ Năng Bung 1-Chạm (Trên Status Bar)",
-                            icon = Icons.Default.TouchApp,
-                            active = true,
-                            accentColor = OceanGlowPrimary,
-                            modifier = Modifier.fillMaxWidth(),
-                            onClick = {
-                                try {
-                                    context.startActivity(
-                                        Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
-                                            flags = Intent.FLAG_ACTIVITY_NEW_TASK
-                                        }
-                                    )
-                                    Toast.makeText(
-                                        context,
-                                        "Chọn 'Ứng dụng đã tải xuống' → bật 'Dynamic Hyper • Bung Đảo 1-Chạm'",
-                                        Toast.LENGTH_LONG
-                                    ).show()
-                                } catch (_: Throwable) {}
-                            }
-                        )
-                    }
                 }
             }
         }

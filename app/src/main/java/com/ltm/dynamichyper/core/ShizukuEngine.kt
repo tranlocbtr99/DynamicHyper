@@ -189,16 +189,32 @@ object ShizukuEngine {
                 } catch (_: Throwable) {}
             }
             readerThread.start()
-            val finished = process.waitFor(timeoutSeconds, java.util.concurrent.TimeUnit.SECONDS)
-            if (!finished) {
-                process.destroyForcibly()
+            // LƯU Ý QUAN TRỌNG: KHÔNG dùng `process.waitFor(timeout, TimeUnit)` vì Java gọi vòng lặp `exitValue()`
+            // và chỉ bắt `IllegalThreadStateException`, trong khi `ShizukuRemoteProcess.exitValue()` qua Binder IPC
+            // ném `IllegalArgumentException: process hasn't exited`! Gọi trực tiếp `process.waitFor()` trên thread riêng.
+            var exitCode = -1
+            var waitError: Throwable? = null
+            val waitThread = Thread {
+                try {
+                    exitCode = process.waitFor()
+                } catch (t: Throwable) {
+                    waitError = t
+                }
+            }
+            waitThread.start()
+            waitThread.join(timeoutSeconds * 1000L)
+            if (waitThread.isAlive) {
+                try { process.destroyForcibly() } catch (_: Throwable) {}
+                waitThread.interrupt()
                 readerThread.join(400)
                 Log.w(TAG, "Shell command timed out (${timeoutSeconds}s): $command")
                 return Pair(-1, "Command timed out")
             }
             readerThread.join(800)
-            val exitCode = process.exitValue()
-            process.destroy()
+            try { process.destroy() } catch (_: Throwable) {}
+            if (waitError != null) {
+                throw waitError!!
+            }
             Pair(exitCode, output.toString().trim())
         } catch (e: Throwable) {
             val rootCause = (e as? java.lang.reflect.InvocationTargetException)?.targetException ?: e
