@@ -192,6 +192,7 @@ object LiquidExpandOverlayController {
 
     private fun detachInternal() {
         val container = rootContainer
+        val appCtx = container?.context?.applicationContext
         rootContainer = null
         LiquidIslandStateBus.isExpandCardOpen = false
         if (container != null) {
@@ -202,8 +203,13 @@ object LiquidExpandOverlayController {
         }
         lifecycleOwner?.destroy()
         lifecycleOwner = null
-        // Khôi phục ngay viên thuốc Đảo Chờ trên thanh trạng thái (HyperOS tự ẩn viên thuốc khi chạm mở thẻ)
-        IdleIslandManager.reassertStatic(force = true, delayMs = 120L)
+        // Hủy thông báo 9999 để xóa trạng thái kẹt [AppExpanded] của HyperOS, sau đó bắn lại sau 150ms
+        // để HyperOS nhận như AddDynamicIsland mới và hiện lại ngay trạng thái [BigIsland]!
+        if (appCtx != null) {
+            IdleIslandManager.hideIdleIsland(appCtx)
+        }
+        IdleIslandManager.resetCache()
+        IdleIslandManager.reassertStatic(force = true, delayMs = 150L)
     }
 
     private fun openMainApp(context: Context) {
