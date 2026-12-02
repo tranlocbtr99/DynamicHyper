@@ -58,6 +58,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.graphics.drawable.toBitmap
 import com.ltm.dynamichyper.feature.islands.IdleIslandManager
 import com.ltm.dynamichyper.core.FocusProtocolHelper
+import com.ltm.dynamichyper.core.NotificationFixEngine
 import com.ltm.dynamichyper.core.OtaUpdateManager
 import com.ltm.dynamichyper.core.PermissionHelper
 import com.ltm.dynamichyper.core.ShizukuEngine
@@ -97,6 +98,9 @@ internal fun OverviewTabScreen(
     val isIslandSoundEnabled by prefs.isIslandSoundEnabled.collectAsState(initial = true)
     val devicePreset by prefs.devicePreset.collectAsState(initial = "redmi_k")
     val isAutoStartMarked by prefs.isAutoStartMarked.collectAsState(initial = false)
+    val isCoreGmsFixEnabled by prefs.isNotifFixCoreGmsEnabled.collectAsState(initial = false)
+    val fixedNotifPackages by prefs.notifFixPackages.collectAsState(initial = emptySet())
+    var isTogglingCoreGms by remember { mutableStateOf(false) }
 
     val bankName by prefs.bankName.collectAsState(initial = "Techcombank")
     val bankAccount by prefs.bankAccount.collectAsState(initial = "4444444790")
@@ -729,7 +733,83 @@ internal fun OverviewTabScreen(
             }
         }
 
+        // Thẻ tóm tắt nhanh: Fix Thông Báo HyperOS (Bật/Tắt & Hoàn tác Core GMS)
+        GlassSectionHeader(
+            title = "Fix Thông Báo HyperOS",
+            subtitle = "Chống đóng băng GMS & giữ thông báo tức thì"
+        )
+        LiquidGlassCard(hazeState = hazeState) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                    Text(
+                        text = if (isCoreGmsFixEnabled) "Core GMS Fix: Đang bật" else "Core GMS Fix: Đang tắt",
+                        style = Typography.titleSmall.copy(
+                            fontWeight = FontWeight.SemiBold,
+                            color = TextPrimary,
+                            fontSize = 14.sp
+                        )
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = if (fixedNotifPackages.isEmpty()) {
+                            "Mở tab Ứng Dụng để chọn app nhận thông báo tức thì"
+                        } else {
+                            "Đang bảo vệ ${fixedNotifPackages.size} ứng dụng • Có thể tắt bất cứ lúc nào"
+                        },
+                        style = Typography.bodySmall.copy(color = TextSecondary, fontSize = 11.5.sp)
+                    )
+                }
+                if (isTogglingCoreGms) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(22.dp),
+                        strokeWidth = 2.dp,
+                        color = OceanGlowCyan
+                    )
+                } else {
+                    CupertinoSwitch(
+                        checked = isCoreGmsFixEnabled,
+                        onCheckedChange = { enable ->
+                            scope.launch {
+                                isTogglingCoreGms = true
+                                val ok = withContext(Dispatchers.IO) {
+                                    if (enable) {
+                                        NotificationFixEngine.applyCoreGmsFix(context)
+                                    } else {
+                                        NotificationFixEngine.revertCoreGmsFix(context)
+                                    }
+                                }
+                                if (ok) {
+                                    prefs.setNotifFixCoreGmsEnabled(enable)
+                                    if (enable) prefs.setNotifFixLastApplied(System.currentTimeMillis())
+                                    Toast.makeText(
+                                        context,
+                                        if (enable) "Đã bật Core GMS Fix HyperOS" else "Đã tắt & hoàn tác Core GMS về mặc định",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                } else {
+                                    Toast.makeText(
+                                        context,
+                                        "Cần cấp quyền Shizuku để ${if (enable) "bật" else "hoàn tác"} Core GMS Fix",
+                                        Toast.LENGTH_LONG
+                                    ).show()
+                                }
+                                isTogglingCoreGms = false
+                            }
+                        }
+                    )
+                }
+            }
+        }
+
         // Đảo Chờ 24/7 & Căn Chỉnh Nốt Ruồi Camera
+        GlassSectionHeader(
+            title = "Đảo Chờ 24/7",
+            subtitle = "Viên thuốc camera & kiểu hiển thị"
+        )
         LiquidGlassCard(hazeState = hazeState) {
             GlassSettingItem(
                 title = "Bật Đảo Chờ 24/7 (Idle Island)",
@@ -739,7 +819,7 @@ internal fun OverviewTabScreen(
                     scope.launch {
                         prefs.setIdleIslandEnabled(checked)
                         if (checked) {
-                            IdleIslandManager.showIdleIsland(context, idleIslandWidth)
+                            IdleIslandManager.showIdleIsland(context, idleIslandWidth, idleIslandStyle, force = true)
                         } else {
                             IdleIslandManager.hideIdleIsland(context)
                         }
@@ -748,92 +828,100 @@ internal fun OverviewTabScreen(
             )
 
             if (isIdleIslandEnabled) {
-                Spacer(modifier = Modifier.height(10.dp))
-                HorizontalDivider(color = GlassBorderSubtle)
-                Spacer(modifier = Modifier.height(10.dp))
+                AnimatedVisibility(visible = idleIslandStyle == "minimal") {
+                    var sliderWidth by remember(idleIslandWidth) { mutableStateOf(idleIslandWidth.toFloat()) }
+                    Column {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        HorizontalDivider(color = GlassBorderSubtle)
+                        Spacer(modifier = Modifier.height(10.dp))
 
-                Text(
-                    text = "Tối Ưu Theo Dòng Máy Xiaomi",
-                    style = Typography.titleMedium.copy(fontWeight = FontWeight.Bold, color = ApplePurple, fontSize = 14.sp)
-                )
-                Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = "Tối Ưu Theo Dòng Máy Xiaomi",
+                            style = Typography.titleMedium.copy(fontWeight = FontWeight.SemiBold, color = TextPrimary, fontSize = 14.sp)
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    DevicePresetChip(
-                        name = "Redmi K / POCO",
-                        selected = devicePreset == "redmi_k",
-                        modifier = Modifier.weight(1f),
-                        onClick = {
-                            scope.launch {
-                                prefs.setDevicePreset("redmi_k")
-                                prefs.setIdleIslandWidth(10)
-                                IdleIslandManager.updateIdleIslandWidth(context, 10)
-                            }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            DevicePresetChip(
+                                name = "Redmi K / POCO",
+                                selected = devicePreset == "redmi_k",
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    scope.launch {
+                                        prefs.setDevicePreset("redmi_k")
+                                        prefs.setIdleIslandWidth(10)
+                                        IdleIslandManager.updateIdleIslandWidth(context, 10)
+                                    }
+                                }
+                            )
+                            DevicePresetChip(
+                                name = "Xiaomi Số",
+                                selected = devicePreset == "xiaomi_flagship",
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    scope.launch {
+                                        prefs.setDevicePreset("xiaomi_flagship")
+                                        prefs.setIdleIslandWidth(8)
+                                        IdleIslandManager.updateIdleIslandWidth(context, 8)
+                                    }
+                                }
+                            )
+                            DevicePresetChip(
+                                name = "Redmi Note",
+                                selected = devicePreset == "redmi_note",
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    scope.launch {
+                                        prefs.setDevicePreset("redmi_note")
+                                        prefs.setIdleIslandWidth(12)
+                                        IdleIslandManager.updateIdleIslandWidth(context, 12)
+                                    }
+                                }
+                            )
                         }
-                    )
-                    DevicePresetChip(
-                        name = "Xiaomi Số",
-                        selected = devicePreset == "xiaomi_flagship",
-                        modifier = Modifier.weight(1f),
-                        onClick = {
-                            scope.launch {
-                                prefs.setDevicePreset("xiaomi_flagship")
-                                prefs.setIdleIslandWidth(8)
-                                IdleIslandManager.updateIdleIslandWidth(context, 8)
-                            }
+
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "Độ rộng tinh chỉnh: ${sliderWidth.toInt()}",
+                                style = Typography.bodyLarge.copy(color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                            )
+                            Text(
+                                text = "4 (Nhỏ) - 20 (Rộng)",
+                                style = Typography.bodyMedium.copy(color = OceanGlowCyan, fontSize = 12.sp)
+                            )
                         }
-                    )
-                    DevicePresetChip(
-                        name = "Redmi Note",
-                        selected = devicePreset == "redmi_note",
-                        modifier = Modifier.weight(1f),
-                        onClick = {
-                            scope.launch {
-                                prefs.setDevicePreset("redmi_note")
-                                prefs.setIdleIslandWidth(12)
-                                IdleIslandManager.updateIdleIslandWidth(context, 12)
-                            }
-                        }
-                    )
+
+                        Slider(
+                            value = sliderWidth,
+                            onValueChange = { value ->
+                                sliderWidth = value
+                            },
+                            onValueChangeFinished = {
+                                val newW = sliderWidth.toInt().coerceIn(4, 20)
+                                scope.launch {
+                                    prefs.setIdleIslandWidth(newW)
+                                    prefs.setDevicePreset("custom")
+                                    IdleIslandManager.updateIdleIslandWidth(context, newW)
+                                }
+                            },
+                            valueRange = 4f..20f,
+                            steps = 15,
+                            colors = SliderDefaults.colors(
+                                thumbColor = OceanGlowCyan,
+                                activeTrackColor = OceanGlowPrimary,
+                                inactiveTrackColor = Color.White.copy(alpha = 0.14f)
+                            )
+                        )
+                    }
                 }
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = "Độ rộng tinh chỉnh: $idleIslandWidth",
-                        style = Typography.bodyLarge.copy(color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                    )
-                    Text(
-                        text = "4 (Nhỏ) - 20 (Rộng)",
-                        style = Typography.bodyMedium.copy(color = AppleTeal, fontSize = 12.sp)
-                    )
-                }
-
-                Slider(
-                    value = idleIslandWidth.toFloat(),
-                    onValueChange = { value ->
-                        scope.launch {
-                            val newW = value.toInt()
-                            prefs.setIdleIslandWidth(newW)
-                            prefs.setDevicePreset("custom")
-                            IdleIslandManager.updateIdleIslandWidth(context, newW)
-                        }
-                    },
-                    valueRange = 4f..20f,
-                    steps = 16,
-                    colors = SliderDefaults.colors(
-                        thumbColor = ApplePurple,
-                        activeTrackColor = ApplePurple,
-                        inactiveTrackColor = Color(0xFF3A3A3C)
-                    )
-                )
 
                 Spacer(modifier = Modifier.height(10.dp))
                 HorizontalDivider(color = GlassBorderSubtle)
@@ -841,7 +929,7 @@ internal fun OverviewTabScreen(
 
                 Text(
                     text = "Kiểu Hiển Thị Đảo Chờ",
-                    style = Typography.titleMedium.copy(fontWeight = FontWeight.Bold, color = AppleTeal, fontSize = 14.sp)
+                    style = Typography.titleMedium.copy(fontWeight = FontWeight.SemiBold, color = TextPrimary, fontSize = 14.sp)
                 )
                 Spacer(modifier = Modifier.height(8.dp))
 

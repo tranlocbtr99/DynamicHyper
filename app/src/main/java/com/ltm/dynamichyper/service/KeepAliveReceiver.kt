@@ -7,6 +7,8 @@ import android.content.Intent
 import android.os.Build
 import android.service.notification.NotificationListenerService
 import android.util.Log
+import com.ltm.dynamichyper.core.NotificationFixEngine
+import com.ltm.dynamichyper.core.ShizukuEngine
 import com.ltm.dynamichyper.data.PreferencesManager
 import com.ltm.dynamichyper.feature.islands.IdleIslandManager
 import kotlinx.coroutines.CoroutineScope
@@ -34,6 +36,26 @@ class KeepAliveReceiver : BroadcastReceiver() {
 
                 if (isIdle) {
                     IdleIslandManager.showIdleIsland(context.applicationContext, width, style)
+                }
+
+                val isBootOrUpdate = action == Intent.ACTION_BOOT_COMPLETED ||
+                    action == Intent.ACTION_MY_PACKAGE_REPLACED
+                if (isBootOrUpdate) {
+                    val isPersistent = prefs.isPersistentMode.first()
+                    val isHeartbeat = prefs.isNotifFixHeartbeatEnabled.first()
+                    if (isPersistent || isHeartbeat) {
+                        try {
+                            val svcIntent = Intent(context.applicationContext, KeepAliveService::class.java)
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                context.applicationContext.startForegroundService(svcIntent)
+                            } else {
+                                context.applicationContext.startService(svcIntent)
+                            }
+                        } catch (_: Throwable) {}
+                    }
+                    if (ShizukuEngine.hasShizukuPermission()) {
+                        NotificationFixEngine.applyAllSaved(context.applicationContext, prefs)
+                    }
                 }
             } catch (_: Throwable) {
             } finally {

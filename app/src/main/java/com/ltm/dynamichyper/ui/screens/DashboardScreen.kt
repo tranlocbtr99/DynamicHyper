@@ -86,17 +86,23 @@ fun DashboardScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(DarkBackground)
-            .haze(hazeState)
     ) {
-        // Nội dung của 3 màn hình chuyển đổi mượt mà với hiệu ứng bóng nước (Water Bubble Physics)
+        // Lớp nền ánh sáng chất lỏng Xanh Biển làm nguồn khúc xạ cho mọi thẻ kính & bottom bar
+        OceanLiquidBackground(
+            modifier = Modifier
+                .fillMaxSize()
+                .haze(hazeState)
+        )
+
+        // Nội dung của 3 màn hình chuyển đổi mượt mà với hiệu ứng giọt nước (Water Bubble Physics)
         AnimatedContent(
             targetState = currentTab,
             transitionSpec = {
-                (fadeIn(animationSpec = spring(dampingRatio = 0.7f, stiffness = 400f)) +
-                        scaleIn(initialScale = 0.94f, animationSpec = spring(dampingRatio = 0.62f, stiffness = 320f)))
+                (fadeIn(animationSpec = spring(dampingRatio = 0.68f, stiffness = 380f)) +
+                        scaleIn(initialScale = 0.95f, animationSpec = spring(dampingRatio = 0.56f, stiffness = 320f)))
                     .togetherWith(
-                        fadeOut(animationSpec = tween(120)) +
-                                scaleOut(targetScale = 1.04f, animationSpec = tween(120))
+                        fadeOut(animationSpec = tween(110)) +
+                                scaleOut(targetScale = 1.03f, animationSpec = tween(110))
                     )
             },
             label = "waterBubbleTabTransition",
@@ -109,10 +115,11 @@ fun DashboardScreen(
             }
         }
 
-        // Thanh điều hướng đáy nổi kiểu iOS Liquid Glass (Floating Island Taskbar)
+        // Thanh điều hướng đáy nổi kiểu iOS Liquid Glass với hazeChild thật + viên thuốc trượt đàn hồi
         FloatingGlassBottomBar(
             currentTab = currentTab,
             onTabSelected = { currentTab = it },
+            hazeState = hazeState,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()

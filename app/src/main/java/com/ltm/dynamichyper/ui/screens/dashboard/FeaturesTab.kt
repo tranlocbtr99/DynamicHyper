@@ -109,73 +109,45 @@ internal fun FeaturesTabScreen(
             .padding(bottom = 100.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // Tiêu đề đầu trang
+        // Tiêu đề đầu trang tối giản tông Xanh Biển
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
                 modifier = Modifier
-                    .size(42.dp)
+                    .size(40.dp)
                     .clip(CircleShape)
-                    .background(ApplePink.copy(alpha = 0.2f)),
+                    .background(OceanGlowPrimary.copy(alpha = 0.22f))
+                    .border(0.75.dp, OceanGlowCyan.copy(alpha = 0.45f), CircleShape),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Icons.Default.Bolt,
                     contentDescription = null,
-                    tint = ApplePink,
-                    modifier = Modifier.size(24.dp)
+                    tint = OceanGlowCyan,
+                    modifier = Modifier.size(22.dp)
                 )
             }
             Spacer(modifier = Modifier.width(12.dp))
             Column {
                 Text(
-                    text = "Tính Năng Dynamic Pro",
-                    style = Typography.titleLarge.copy(fontWeight = FontWeight.Bold, fontSize = 20.sp)
+                    text = "Tính Năng Đảo Động",
+                    style = Typography.titleLarge.copy(fontWeight = FontWeight.Bold, fontSize = 20.sp, color = TextPrimary)
                 )
                 Text(
-                    text = "Hiệu ứng đảo mở rộng & thông báo thông minh",
+                    text = "Bật/tắt linh hoạt từng loại đảo theo nhu cầu",
                     style = Typography.bodyMedium.copy(fontSize = 12.sp, color = TextSecondary)
                 )
             }
         }
 
         // ================= 1. ĐẢO CUỘC GỌI & CHỐNG CƯỚP MÀN HÌNH =================
+        GlassSectionHeader(
+            title = "Cuộc Gọi Đến",
+            subtitle = "Zalo, Messenger, Telegram, SIM"
+        )
         LiquidGlassCard(hazeState = hazeState) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(36.dp)
-                        .clip(CircleShape)
-                        .background(AppleGreen.copy(alpha = 0.2f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Call,
-                        contentDescription = null,
-                        tint = AppleGreen,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-                Spacer(modifier = Modifier.width(10.dp))
-                Column {
-                    Text(
-                        text = "Cuộc Gọi Đến",
-                        style = Typography.titleMedium.copy(fontWeight = FontWeight.Bold, color = AppleGreen, fontSize = 15.sp)
-                    )
-                    Text(
-                        text = "Zalo, Messenger, Telegram, SIM",
-                        style = Typography.bodySmall.copy(fontSize = 11.sp, color = TextSecondary)
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
-
             GlassSettingItem(
                 title = "Hiển thị cuộc gọi trên đảo",
                 subtitle = "Trả lời hoặc từ chối trực tiếp từ đảo nốt ruồi",
@@ -201,40 +173,11 @@ internal fun FeaturesTabScreen(
         }
 
         // ================= 2. ĐẢO HỆ THỐNG & TRẠNG THÁI =================
+        GlassSectionHeader(
+            title = "Đảo Hệ Thống & Trạng Thái",
+            subtitle = "Quay màn hình, VPN, âm thanh, Bluetooth, sạc pin"
+        )
         LiquidGlassCard(hazeState = hazeState) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(36.dp)
-                        .clip(CircleShape)
-                        .background(ApplePink.copy(alpha = 0.2f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Widgets,
-                        contentDescription = null,
-                        tint = ApplePink,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-                Spacer(modifier = Modifier.width(10.dp))
-                Column {
-                    Text(
-                        text = "Đảo Mở Rộng Hệ Thống",
-                        style = Typography.titleMedium.copy(fontWeight = FontWeight.Bold, color = ApplePink, fontSize = 15.sp)
-                    )
-                    Text(
-                        text = "Quay màn hình, VPN, hiệu ứng sạc pin",
-                        style = Typography.bodySmall.copy(fontSize = 11.sp, color = TextSecondary)
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
-
             GlassSettingItem(
                 title = "Đảo Quay Màn Hình",
                 subtitle = "Chấm đỏ nhấp nháy & thời gian quay thực tế của HyperOS",
@@ -307,40 +250,11 @@ internal fun FeaturesTabScreen(
         }
 
         // ================= 3. TRÌNH PHÁT NHẠC & CHẠY NỀN =================
+        GlassSectionHeader(
+            title = "Âm Nhạc & Duy Trì Nền",
+            subtitle = "Spotify, Apple Music, Zing MP3, bảo vệ đa nhiệm"
+        )
         LiquidGlassCard(hazeState = hazeState) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(36.dp)
-                        .clip(CircleShape)
-                        .background(AppleTeal.copy(alpha = 0.2f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.MusicNote,
-                        contentDescription = null,
-                        tint = AppleTeal,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-                Spacer(modifier = Modifier.width(10.dp))
-                Column {
-                    Text(
-                        text = "Âm Nhạc & Chạy Nền",
-                        style = Typography.titleMedium.copy(fontWeight = FontWeight.Bold, color = AppleTeal, fontSize = 15.sp)
-                    )
-                    Text(
-                        text = "Spotify, Apple Music, Zing MP3, duy trì dịch vụ",
-                        style = Typography.bodySmall.copy(fontSize = 11.sp, color = TextSecondary)
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
-
             GlassSettingItem(
                 title = "Trình Phát Nhạc Động",
                 subtitle = "Hiển thị đảo đĩa xoay và thanh sóng âm nhạc",

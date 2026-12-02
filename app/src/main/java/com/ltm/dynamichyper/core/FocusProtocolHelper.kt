@@ -198,7 +198,8 @@ object FocusProtocolHelper {
         forceLockscreenProperty: Boolean? = null,
         subText: String? = null,
         inboxLines: List<String> = emptyList(),
-        deleteIntent: android.app.PendingIntent? = null
+        deleteIntent: android.app.PendingIntent? = null,
+        tickerOverride: String? = null
     ): Notification {
         // Luôn đảm bảo Channel được khởi tạo với IMPORTANCE_HIGH trước khi build
         setupChannel(context)
@@ -304,7 +305,7 @@ object FocusProtocolHelper {
             notif.flags = notif.flags or Notification.FLAG_ONGOING_EVENT
         }
         notif.extras.putString("miui.focus.param", patchedJson)
-        notif.extras.putString("miui.focus.ticker", title)
+        notif.extras.putString("miui.focus.ticker", tickerOverride ?: title)
         if (keepIslandOnLockscreen || isLocked) {
             notif.extras.putBoolean("miui.focus.rv.keep_on_keyguard", true)
             notif.extras.putBoolean("keep_on_keyguard", true)
@@ -393,7 +394,7 @@ object FocusProtocolHelper {
         paramV2.put("protocol", 1)
         paramV2.put("business", "test_island")
         paramV2.put("updatable", true)
-        paramV2.put("ticker", "Dynamic Hyper • Test Đảo")
+        paramV2.put("ticker", "Test Đảo OK")
         paramV2.put("timeout", 60000)
         paramV2.put("enableFloat", true)
         paramV2.put("isShowNotification", true)
@@ -454,12 +455,12 @@ object FocusProtocolHelper {
             put("type", 1)
             put("pic", "miui.focus.pic_test_icon")
         })
-        baseInfo.put("title", "Dynamic Hyper • Test Đảo")
+        baseInfo.put("title", "Test Đảo OK")
         baseInfo.put("content", "Đảo Động HyperOS đã kích hoạt thành công!")
         paramV2.put("baseInfo", baseInfo)
 
         val iconTextInfo = org.json.JSONObject()
-        iconTextInfo.put("title", "Dynamic Hyper • Test Đảo")
+        iconTextInfo.put("title", "Test Đảo OK")
         iconTextInfo.put("content", "Đảo Động HyperOS đã kích hoạt thành công!")
         paramV2.put("iconTextInfo", iconTextInfo)
 
@@ -481,7 +482,7 @@ object FocusProtocolHelper {
 
         val notification = buildFocusNotification(
             context = context,
-            title = "Dynamic Hyper • Test Đảo",
+            title = "Test Đảo OK",
             content = "Đảo Động HyperOS đã kích hoạt thành công!",
             smallIconRes = R.drawable.ic_stat_dynamic_hyper,
             jsonParam = root.toString(),

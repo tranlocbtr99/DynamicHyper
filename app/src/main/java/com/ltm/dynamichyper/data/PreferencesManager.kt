@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
@@ -58,10 +59,55 @@ class PreferencesManager(private val context: Context) {
         // Per-App Controls & Floating Notification Suppress (Blacklist model: an app is allowed unless explicitly disabled)
         val KEY_DISABLED_PACKAGES = androidx.datastore.preferences.core.stringSetPreferencesKey("disabled_packages")
         val KEY_DISABLED_FLOATING_PACKAGES = androidx.datastore.preferences.core.stringSetPreferencesKey("disabled_floating_packages")
+
+        // HyperOS Notification Fixer (Whitelist model — tất cả đều có thể bật/tắt & hoàn tác; Heartbeat mặc định TẮT)
+        val KEY_NOTIF_FIX_CORE_GMS = booleanPreferencesKey("notif_fix_core_gms")
+        val KEY_NOTIF_FIX_HEARTBEAT = booleanPreferencesKey("notif_fix_heartbeat")
+        val KEY_NOTIF_FIX_PACKAGES = androidx.datastore.preferences.core.stringSetPreferencesKey("notif_fix_packages")
+        val KEY_NOTIF_FIX_LAST_APPLIED = longPreferencesKey("notif_fix_last_applied")
     }
 
     val disabledPackages: Flow<Set<String>> = context.dataStore.data.map { it[KEY_DISABLED_PACKAGES] ?: emptySet() }
     val disabledFloatingPackages: Flow<Set<String>> = context.dataStore.data.map { it[KEY_DISABLED_FLOATING_PACKAGES] ?: emptySet() }
+
+    val isNotifFixCoreGmsEnabled: Flow<Boolean> = context.dataStore.data.map { it[KEY_NOTIF_FIX_CORE_GMS] ?: false }
+    val isNotifFixHeartbeatEnabled: Flow<Boolean> = context.dataStore.data.map { it[KEY_NOTIF_FIX_HEARTBEAT] ?: false }
+    val notifFixPackages: Flow<Set<String>> = context.dataStore.data.map { it[KEY_NOTIF_FIX_PACKAGES] ?: emptySet() }
+    val notifFixLastApplied: Flow<Long> = context.dataStore.data.map { it[KEY_NOTIF_FIX_LAST_APPLIED] ?: 0L }
+
+    suspend fun setNotifFixCoreGmsEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[KEY_NOTIF_FIX_CORE_GMS] = enabled }
+    }
+
+    suspend fun setNotifFixHeartbeatEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[KEY_NOTIF_FIX_HEARTBEAT] = enabled }
+    }
+
+    suspend fun setAppNotifFixed(packageName: String, fixed: Boolean) {
+        context.dataStore.edit { prefs ->
+            val current = prefs[KEY_NOTIF_FIX_PACKAGES]?.toMutableSet() ?: mutableSetOf()
+            if (fixed) current.add(packageName) else current.remove(packageName)
+            prefs[KEY_NOTIF_FIX_PACKAGES] = current
+        }
+    }
+
+    suspend fun addNotifFixPackages(packages: Collection<String>) {
+        context.dataStore.edit { prefs ->
+            val current = prefs[KEY_NOTIF_FIX_PACKAGES]?.toMutableSet() ?: mutableSetOf()
+            current.addAll(packages)
+            prefs[KEY_NOTIF_FIX_PACKAGES] = current
+        }
+    }
+
+    suspend fun clearNotifFixPackages() {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_NOTIF_FIX_PACKAGES] = emptySet()
+        }
+    }
+
+    suspend fun setNotifFixLastApplied(timestampMs: Long) {
+        context.dataStore.edit { it[KEY_NOTIF_FIX_LAST_APPLIED] = timestampMs }
+    }
 
     suspend fun setAppAllowed(packageName: String, allowed: Boolean) {
         context.dataStore.edit { prefs ->

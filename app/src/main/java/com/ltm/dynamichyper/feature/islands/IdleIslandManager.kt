@@ -127,8 +127,8 @@ class IdleIslandManager(
                     return
                 }
 
-                val effectiveWidth = if (width > 0) width else 8
-                val emptyString = "\u00A0".repeat(effectiveWidth)
+                val effectiveWidth = if (width > 0) width else 10
+                val sidePad = computeMinimalSidePad(effectiveWidth)
 
                 val weather = WeatherManager.currentData
                 val temp = IdleIslandRenderer.getBatteryTemperature(context)
@@ -155,22 +155,22 @@ class IdleIslandManager(
                         "#00F2FE"
                     )
                     "green_dot" -> Quad(
-                        "Dynamic Hyper • Đảo Chờ",
+                        "Đảo Chờ • ${temp}°C",
                         "Pin ${temp}°C • RAM $ramGb GB • ${weather.temp}°C",
                         "",
                         "#30D158"
                     )
                     else -> Quad(
-                        "Dynamic Hyper • Đảo Chờ",
+                        "Đảo Chờ • ${temp}°C",
                         "Pin ${temp}°C • RAM $ramGb GB • ${weather.temp}°C",
                         "",
-                        "#38BDF8"
+                        "#0A84FF"
                     )
                 }
 
                 val jsonParam = buildIdleJson(
                     style = style,
-                    emptyString = emptyString,
+                    sidePad = sidePad,
                     pillRightText = pillRightText,
                     notifTitle = notifTitle,
                     notifContent = notifContent,
@@ -179,7 +179,7 @@ class IdleIslandManager(
                 )
 
                 val dotBmp = IdleIslandRenderer.renderIdleDotBitmap(context, style)
-                val smallBmp = if (style == "minimal") IdleIslandRenderer.renderMinimalSmallIcon() else dotBmp
+                val smallBmp = if (style == "minimal") FocusProtocolHelper.HIDDEN_PIXEL_BITMAP else dotBmp
                 val bigWidgetBmp = IdleIslandRenderer.renderBigWidgetIcon(context, style)
                 val pics = mapOf(
                     PIC_IDLE_DOT to dotBmp,
@@ -207,6 +207,7 @@ class IdleIslandManager(
                     ShizukuEngine.clearPostedActiveId(IDLE_ISLAND_ID)
                 }
 
+                val tickerText = if (style == "minimal" || style == "green_dot") "" else pillRightText
                 val notification = FocusProtocolHelper.buildFocusNotification(
                     context = context,
                     title = notifTitle,
@@ -223,7 +224,8 @@ class IdleIslandManager(
                     largeIcon = bigWidgetBmp,
                     keepIslandOnLockscreen = true,
                     notificationId = IDLE_ISLAND_ID,
-                    forceLockscreenProperty = isLocked
+                    forceLockscreenProperty = isLocked,
+                    tickerOverride = tickerText
                 )
 
                 FocusProtocolHelper.postNotificationSafely(
@@ -247,52 +249,68 @@ class IdleIslandManager(
             val highlightColor: String
         )
 
+        /**
+         * Tính khoảng đệm mảnh (\u2009) cân xứng 2 bên cho Đảo Chờ Đen Tối Giản (minimal):
+         * width=4 -> 0 ký tự (ôm sát nốt ruồi); width=10 -> 2 ký tự mỗi bên; width=20 -> 5 ký tự mỗi bên.
+         */
+        internal fun computeMinimalSidePad(width: Int): String {
+            val effectiveWidth = if (width > 0) width else 10
+            val thinCount = ((effectiveWidth - 2) / 3).coerceIn(0, 5)
+            return if (thinCount > 0) "\u2009".repeat(thinCount) else ""
+        }
+
         private fun buildIdleJson(
             style: String,
-            emptyString: String,
+            sidePad: String,
             pillRightText: String,
             notifTitle: String,
             notifContent: String,
             highlightColor: String,
             isLocked: Boolean
         ): String {
+            val isMinimal = style == "minimal"
+            val isGreenDot = style == "green_dot"
+
+            // Luôn gắn picInfo hợp lệ cho cả trạng thái mở khóa & khóa màn hình để HyperOS FocusPlugin
+            // không bao giờ fallback sang viên thuốc mặc định hiện smallIcon + "Dynamic..."
+            val leftPic = if (isMinimal) "miui.focus.pic_$PIC_HIDDEN" else "miui.focus.pic_$PIC_IDLE_DOT"
+            val leftTitle = if (isMinimal) sidePad else ""
+
             val leftInfo = JSONObject().apply {
                 put("type", 1)
-                // Trên màn hình khóa, HyperOS FocusPlugin yêu cầu picInfo hợp lệ để không lọc bỏ viên thuốc
-                if (style != "minimal") {
-                    put("picInfo", JSONObject().apply {
-                        put("type", 1)
-                        put("pic", "miui.focus.pic_$PIC_IDLE_DOT")
-                    })
-                } else if (isLocked) {
-                    put("picInfo", JSONObject().apply {
-                        put("type", 1)
-                        put("pic", "miui.focus.pic_$PIC_HIDDEN")
-                    })
-                }
+                put("picInfo", JSONObject().apply {
+                    put("type", 1)
+                    put("pic", leftPic)
+                })
                 put("textInfo", JSONObject().apply {
-                    put("title", if (style == "minimal" || style == "green_dot") emptyString else "")
+                    put("title", leftTitle)
                     put("content", "")
                     put("showHighlightColor", false)
                 })
             }
 
+            // Luôn cung cấp imageTextInfoRight hợp lệ để cân xứng 2 bên nốt ruồi và chống fallback
+            val rightTitle = when {
+                pillRightText.isNotBlank() -> pillRightText
+                isMinimal -> sidePad
+                else -> ""
+            }
+            val rightInfo = JSONObject().apply {
+                put("type", 1)
+                put("picInfo", JSONObject().apply {
+                    put("type", 1)
+                    put("pic", "miui.focus.pic_$PIC_HIDDEN")
+                })
+                put("textInfo", JSONObject().apply {
+                    put("title", rightTitle)
+                    put("content", "")
+                    put("showHighlightColor", pillRightText.isNotBlank())
+                })
+            }
+
             val bigIslandArea = JSONObject().apply {
                 put("imageTextInfoLeft", leftInfo)
-                if (pillRightText.isNotBlank()) {
-                    put("imageTextInfoRight", JSONObject().apply {
-                        put("type", 1)
-                        put("picInfo", JSONObject().apply {
-                            put("type", 1)
-                            put("pic", "miui.focus.pic_$PIC_HIDDEN")
-                        })
-                        put("textInfo", JSONObject().apply {
-                            put("title", pillRightText)
-                            put("content", "")
-                            put("showHighlightColor", true)
-                        })
-                    })
-                }
+                put("imageTextInfoRight", rightInfo)
             }
 
             val paramIsland = JSONObject().apply {
@@ -309,18 +327,19 @@ class IdleIslandManager(
                 put("smallIslandArea", JSONObject().apply {
                     put("picInfo", JSONObject().apply {
                         put("type", 1)
-                        put("pic", "miui.focus.pic_$PIC_IDLE_SMALL")
+                        put("pic", if (isMinimal) "miui.focus.pic_$PIC_HIDDEN" else "miui.focus.pic_$PIC_IDLE_SMALL")
                     })
                 })
             }
 
+            val tickerValue = if (isMinimal || isGreenDot) "" else pillRightText
             val paramV2 = JSONObject().apply {
                 put("protocol", 1)
                 put("business", "permanent_island")
                 put("updatable", true)
-                put("ticker", notifTitle)
-                put("aodTitle", notifTitle)
-                put("aodPic", "miui.focus.pic_$PIC_IDLE_DOT")
+                put("ticker", tickerValue)
+                put("aodTitle", tickerValue)
+                put("aodPic", if (isMinimal) "miui.focus.pic_$PIC_HIDDEN" else "miui.focus.pic_$PIC_IDLE_DOT")
                 put("timeout", 86400000)
                 put("enableFloat", false)
                 put("isShowNotification", true)

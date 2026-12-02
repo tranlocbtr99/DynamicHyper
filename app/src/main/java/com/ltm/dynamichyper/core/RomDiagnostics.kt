@@ -111,6 +111,14 @@ object RomDiagnostics {
         val s = IslandProbe.stats.value
         sb.append("--- Dò đảo (đảo có sống sót sau khi gửi không) ---\n")
         sb.append("${s.summary()}\n")
+
+        sb.append("--- Fix Thông Báo HyperOS ---\n")
+        val pushHealth = safe {
+            val h = NotificationFixEngine.checkPushHealth(context)
+            "GMS=${h.gmsConnection}, DynamicHyperInMillet=${h.isDynamicHyperInMillet}, GmsInMillet=${h.isGmsInMillet}, milletCount=${h.milletAppCount}"
+        }
+        sb.append("Trạng thái Push/Millet: $pushHealth\n")
+
         sb.append("Gợi ý (suy đoán từ dữ kiện trên, KHÔNG phải kết luận): ${hint(context, cn, s, channel?.importance)}\n")
         return sb.toString()
     }

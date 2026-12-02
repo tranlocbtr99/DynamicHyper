@@ -3,13 +3,21 @@ package com.ltm.dynamichyper.ui.theme
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 
-// iOS Dark Palette & Liquid Glass Colors
+// iOS Dark Palette & Ocean Blue Liquid Glass Colors
 val DeepBlack = Color(0xFF000000)
-val DarkBackground = Color(0xFF08080C)
-val GlassSurfaceDark = Color(0x331C1C1E)
-val GlassSurfaceLight = Color(0x552C2C2E)
-val GlassBorder = Color(0x33FFFFFF)
-val GlassBorderSubtle = Color(0x1AFFFFFF)
+val DarkBackground = Color(0xFF050A12)
+val OceanGlowPrimary = Color(0xFF0A84FF)
+val OceanGlowCyan = Color(0xFF00C2FF)
+val OceanGlowDeep = Color(0xFF004E92)
+
+val GlassSurfaceDark = Color(0x280D1B2A)
+val GlassSurfaceLight = Color(0x3D1C3352)
+val GlassFillTop = Color(0x248CC8FF)
+val GlassFillBottom = Color(0x140A1628)
+val GlassHairlineTop = Color(0x52A8D8FF)
+val GlassHairlineBottom = Color(0x10FFFFFF)
+val GlassBorder = Color(0x38A0D2FF)
+val GlassBorderSubtle = Color(0x1C88C4FF)
 
 // Apple Accent Colors
 val AppleBlue = Color(0xFF0A84FF)

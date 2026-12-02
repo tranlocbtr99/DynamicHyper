@@ -18,10 +18,13 @@ import com.ltm.dynamichyper.MainActivity
 import com.ltm.dynamichyper.R
 import com.ltm.dynamichyper.core.AppLogger
 import com.ltm.dynamichyper.core.FocusProtocolHelper
+import com.ltm.dynamichyper.core.NotificationFixEngine
+import com.ltm.dynamichyper.data.PreferencesManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Job
@@ -35,6 +38,7 @@ class KeepAliveService : Service() {
     private val TAG = "DynamicHyper:KeepAlive"
     private val NOTIFICATION_ID = 1001
     private var rebindJob: Job? = null
+    private var heartbeatJob: Job? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -74,6 +78,7 @@ class KeepAliveService : Service() {
         startForegroundCompat()
         rebindListener()
         schedulePeriodicRebind()
+        scheduleOptionalHeartbeat()
         return START_STICKY
     }
 
@@ -82,6 +87,7 @@ class KeepAliveService : Service() {
     override fun onDestroy() {
         super.onDestroy()
         rebindJob?.cancel()
+        heartbeatJob?.cancel()
         foregroundStarted = false
         Log.d(TAG, "onDestroy")
         AppLogger.i(TAG, "KeepAliveService bị hủy")
@@ -152,6 +158,28 @@ class KeepAliveService : Service() {
                     if (mgr != null && !mgr.isShowing) {
                         mgr.reassert(force = true, delayMs = 200L)
                     }
+                }
+            }
+        }
+    }
+
+    /**
+     * Gửi nhịp tim nhẹ cho Google Push (GCM/MCS) định kỳ 5 phút CHỈ KHI người dùng chủ động bật
+     * công tắc "Giữ nhịp Push (Heartbeat)". Mặc định tắt để tối ưu pin tối đa.
+     */
+    private fun scheduleOptionalHeartbeat() {
+        if (heartbeatJob?.isActive == true) return
+        val prefs = PreferencesManager(applicationContext)
+        heartbeatJob = CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            while (isActive) {
+                delay(5 * 60 * 1000L)
+                val enabled = try {
+                    prefs.isNotifFixHeartbeatEnabled.first()
+                } catch (_: Throwable) {
+                    false
+                }
+                if (enabled) {
+                    NotificationFixEngine.sendPushHeartbeat(applicationContext)
                 }
             }
         }

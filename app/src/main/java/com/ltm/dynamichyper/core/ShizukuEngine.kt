@@ -189,26 +189,33 @@ object ShizukuEngine {
         val packageName = context.packageName
         val targetProtocol = FocusProtocolHelper.getFocusProtocolVersion(context)
 
-        val commands = listOf(
-            "cmd notification allow_listener $packageName/com.ltm.dynamichyper.service.DynamicNotificationService",
-            "dumpsys deviceidle whitelist +$packageName",
-            "setprop persist.sys.feature.island true",
-            "settings put system notification_focus_protocol $targetProtocol",
-            "cmd appops set $packageName AUTO_START allow",
-            "cmd appops set $packageName RUN_IN_BACKGROUND allow",
-            "cmd appops set $packageName RUN_ANY_IN_BACKGROUND allow",
-            "cmd appops set $packageName START_FOREGROUND allow",
-            "cmd appops set $packageName 10008 allow",
-            "cmd appops set $packageName 10020 allow",
-            "cmd appops set $packageName 10021 allow",
-            "cmd appops set $packageName 10033 allow",
-            "cmd appops set $packageName 10042 allow",
-            "cmd appops set $packageName SYSTEM_ALERT_WINDOW allow",
-            "cmd appops set $packageName POST_PROMOTED_NOTIFICATIONS allow",
-            "pm grant $packageName android.permission.POST_NOTIFICATIONS",
-            "pm grant $packageName android.permission.POST_PROMOTED_NOTIFICATIONS",
-            "pm grant $packageName android.permission.BLUETOOTH_CONNECT"
-        )
+        val myUid = try { context.packageManager.getPackageUid(packageName, 0) } catch (_: Throwable) { -1 }
+        val commands = buildList {
+            add("cmd notification allow_listener $packageName/com.ltm.dynamichyper.service.DynamicNotificationService")
+            add("dumpsys deviceidle whitelist +$packageName")
+            add("am set-standby-bucket $packageName active")
+            add("dumpsys greezer LM add $packageName")
+            if (myUid > 0) {
+                add("cmd netpolicy add restrict-background-whitelist $myUid")
+            }
+            add("setprop persist.sys.feature.island true")
+            add("settings put system notification_focus_protocol $targetProtocol")
+            add("cmd appops set $packageName AUTO_START allow")
+            add("cmd appops set $packageName RUN_IN_BACKGROUND allow")
+            add("cmd appops set $packageName RUN_ANY_IN_BACKGROUND allow")
+            add("cmd appops set $packageName START_FOREGROUND allow")
+            add("cmd appops set $packageName 10008 allow")
+            add("cmd appops set $packageName 10020 allow")
+            add("cmd appops set $packageName 10021 allow")
+            add("cmd appops set $packageName 10033 allow")
+            add("cmd appops set $packageName 10042 allow")
+            add("cmd appops set $packageName SYSTEM_ALERT_WINDOW allow")
+            add("cmd appops set $packageName POST_PROMOTED_NOTIFICATIONS allow")
+            add("pm grant $packageName android.permission.POST_NOTIFICATIONS")
+            add("pm grant $packageName android.permission.POST_PROMOTED_NOTIFICATIONS")
+            add("pm grant $packageName android.permission.BLUETOOTH_CONNECT")
+            add("pm grant $packageName android.permission.WRITE_SECURE_SETTINGS")
+        }
 
         var successCount = 0
         for (cmd in commands) {
@@ -220,6 +227,7 @@ object ShizukuEngine {
                 AppLogger.w(TAG, "Bỏ qua lệnh không hỗ trợ trên ROM này: $cmd (exit=$code ${out.take(80)})")
             }
         }
+        NotificationFixEngine.addToMilletNoRestrict(listOf(packageName))
 
         val xmsfOk = applyXmsfBypass(context)
         if (successCount > 0 || xmsfOk) {
