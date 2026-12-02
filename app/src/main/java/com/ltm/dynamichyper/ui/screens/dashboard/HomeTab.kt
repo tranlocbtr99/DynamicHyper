@@ -208,11 +208,14 @@ internal fun HomeTabScreen(
                 accentColor = OceanGlowPrimary,
                 modifier = Modifier.weight(1f),
                 onClick = {
+                    if (isCheckingUpdate) return@LiquidActionPill
                     scope.launch {
                         isCheckingUpdate = true
                         val update = OtaUpdateManager.checkUpdate(context)
                         isCheckingUpdate = false
-                        if (update != null && update.hasUpdate) {
+                        if (update == null) {
+                            Toast.makeText(context, "Không thể kiểm tra cập nhật. Vui lòng kiểm tra mạng!", Toast.LENGTH_SHORT).show()
+                        } else if (update.hasUpdate) {
                             updateInfoState = update
                         } else {
                             Toast.makeText(context, "Đang dùng bản mới nhất ($currentVersion)!", Toast.LENGTH_SHORT).show()
@@ -317,11 +320,15 @@ internal fun HomeTabScreen(
                 onTapPreview = {
                     val isAnim = idleStyle == "weather" || idleStyle == "battery_temp" || idleStyle == "ram_usage"
                     if (isAnim && isAnimatedIdleExpand) {
-                        context.startActivity(
-                            Intent(context, LiquidIslandExpandActivity::class.java).apply {
-                                putExtra(LiquidIslandExpandActivity.EXTRA_STYLE, idleStyle)
-                            }
-                        )
+                        if (!com.ltm.dynamichyper.billing.LicenseManager.hasAccess(
+                                com.ltm.dynamichyper.billing.ProFeature.ANIMATED_IDLE_STYLES
+                            )
+                        ) {
+                            paywallFeature = com.ltm.dynamichyper.billing.ProFeature.ANIMATED_IDLE_STYLES
+                            showPaywall = true
+                        } else {
+                            com.ltm.dynamichyper.feature.islands.LiquidExpandOverlayController.show(context, idleStyle)
+                        }
                     } else {
                         FocusProtocolHelper.sendVisualTestIsland(context)
                         Toast.makeText(context, "Đã gửi Đảo Test trực quan!", Toast.LENGTH_SHORT).show()
@@ -427,7 +434,11 @@ internal fun HomeTabScreen(
         LiquidSurface(hazeState = hazeState) {
             LiquidSettingRow(
                 title = "Hiển thị Đảo Chờ",
-                subtitle = "Ẩn thẻ trên thanh thông báo, chỉ giữ viên thuốc gọn quanh nốt ruồi",
+                subtitle = if (licenseState.isProActive) {
+                    "Ẩn thẻ trên thanh thông báo, chỉ giữ viên thuốc gọn quanh nốt ruồi"
+                } else {
+                    "Giữ viên thuốc gọn đẹp quanh nốt ruồi (PRO để ẩn thẻ trên thanh thông báo)"
+                },
                 checked = isIdleEnabled,
                 onCheckedChange = { checked ->
                     scope.launch {

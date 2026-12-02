@@ -7,6 +7,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.Crossfade
 import androidx.compose.runtime.*
+import androidx.lifecycle.lifecycleScope
 import com.ltm.dynamichyper.feature.islands.IdleIslandManager
 import com.ltm.dynamichyper.core.ShizukuEngine
 import com.ltm.dynamichyper.data.PreferencesManager
@@ -91,6 +92,7 @@ class MainActivity : ComponentActivity() {
                                     onAcceptAndStart = {
                                         scope.launch {
                                             prefs.setTermsAccepted(true)
+                                            bootstrapAppIfAccepted()
                                         }
                                     }
                                 )
@@ -107,7 +109,11 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         com.ltm.dynamichyper.billing.LicenseManager.refreshSilently(this)
-        CoroutineScope(Dispatchers.Main).launch {
+        bootstrapAppIfAccepted()
+    }
+
+    private fun bootstrapAppIfAccepted() {
+        lifecycleScope.launch {
             if (!prefs.isTermsAccepted.first()) return@launch
             if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
                 if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
@@ -118,7 +124,6 @@ class MainActivity : ComponentActivity() {
                 hasRequestedShizukuOnce = true
                 ShizukuEngine.requestShizukuPermission()
             }
-            // Khởi động KeepAliveService một cách an toàn khi Activity đã ở Foreground
             try {
                 val serviceIntent = android.content.Intent(this@MainActivity, com.ltm.dynamichyper.service.KeepAliveService::class.java)
                 if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
@@ -127,12 +132,15 @@ class MainActivity : ComponentActivity() {
                     startService(serviceIntent)
                 }
             } catch (e: Exception) {
-                com.ltm.dynamichyper.core.AppLogger.e("MainActivity", "Lỗi khởi động KeepAliveService trong onResume: ${e.message}")
+                com.ltm.dynamichyper.core.AppLogger.e("MainActivity", "Lỗi khởi động KeepAliveService: ${e.message}")
             }
 
-            // Tự động khôi phục và duy trì Đảo Chờ ngay khi người dùng mở lại ứng dụng
             try {
-                IdleIslandManager.getInstance()?.refresh()
+                if (prefs.isIdleIslandEnabled.first()) {
+                    val width = prefs.idleIslandWidth.first()
+                    val style = prefs.idleIslandStyle.first()
+                    IdleIslandManager.showIdleIsland(this@MainActivity, width, style)
+                }
             } catch (_: Exception) {}
         }
     }

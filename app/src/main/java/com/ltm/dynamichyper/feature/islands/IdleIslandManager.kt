@@ -203,28 +203,31 @@ class IdleIslandManager(
                     PIC_HIDDEN to FocusProtocolHelper.HIDDEN_PIXEL_BITMAP
                 )
 
-                val animatedExpand = try {
-                    kotlinx.coroutines.runBlocking { PreferencesManager(context).isAnimatedIdleExpandEnabled.first() }
-                } catch (_: Throwable) { true }
-                val isAnimatedStyle = style == "weather" || style == "battery_temp" || style == "ram_usage"
-                val tapIntent = if (animatedExpand && isAnimatedStyle) {
-                    Intent(context, LiquidIslandExpandActivity::class.java).apply {
-                        putExtra(LiquidIslandExpandActivity.EXTRA_STYLE, style)
-                        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                val isAnimatedStyle = effectiveStyle == "weather" || effectiveStyle == "battery_temp" || effectiveStyle == "ram_usage"
+                val contentIntent = if (isAnimatedStyle) {
+                    val broadcastIntent = Intent(context, LiquidExpandBroadcastReceiver::class.java).apply {
+                        action = LiquidExpandOverlayController.ACTION_SHOW_LIQUID_EXPAND
+                        putExtra(LiquidIslandExpandActivity.EXTRA_STYLE, effectiveStyle)
                     }
+                    PendingIntent.getBroadcast(
+                        context,
+                        IDLE_ISLAND_ID,
+                        broadcastIntent,
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                    )
                 } else {
-                    Intent(context, MainActivity::class.java).apply {
+                    val tapIntent = Intent(context, MainActivity::class.java).apply {
                         flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
                     }
+                    PendingIntent.getActivity(
+                        context,
+                        IDLE_ISLAND_ID,
+                        tapIntent,
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                    )
                 }
-                val contentIntent = PendingIntent.getActivity(
-                    context,
-                    IDLE_ISLAND_ID,
-                    tapIntent,
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-                )
 
-                val currentText = "$style|$notifTitle|$notifContent|$effectiveWidth|$isLocked"
+                val currentText = "$effectiveStyle|$notifTitle|$notifContent|$effectiveWidth|$isLocked|$hideShadeCard"
                 if (!force && lastDispatchedWidgetText == currentText && instance?.isShowing == true) {
                     return
                 }
@@ -234,7 +237,7 @@ class IdleIslandManager(
                     ShizukuEngine.clearPostedActiveId(IDLE_ISLAND_ID)
                 }
 
-                val tickerText = if (style == "minimal" || style == "green_dot") "" else pillRightText
+                val tickerText = if (effectiveStyle == "minimal" || effectiveStyle == "green_dot") "" else pillRightText
                 val notification = FocusProtocolHelper.buildFocusNotification(
                     context = context,
                     title = notifTitle,
@@ -262,7 +265,7 @@ class IdleIslandManager(
                     shouldCancel = { shouldSuppressIdle(onLockscreen = isLocked) }
                 )
                 instance?.isShowing = true
-                val idleKind = when (style) {
+                val idleKind = when (effectiveStyle) {
                     "weather" -> LiquidIslandStateBus.IslandKind.IDLE_WEATHER
                     "battery_temp" -> LiquidIslandStateBus.IslandKind.IDLE_BATTERY
                     "ram_usage" -> LiquidIslandStateBus.IslandKind.IDLE_RAM
@@ -277,7 +280,7 @@ class IdleIslandManager(
                     )
                 )
                 IslandTapInterceptor.sync(context)
-                AppLogger.i(TAG, "Đã gửi Đảo Chờ 24/7 (style=$style, width=$effectiveWidth, isLocked=$isLocked, property=${if (isLocked) 0 else 1})")
+                AppLogger.i(TAG, "Đã gửi Đảo Chờ 24/7 (style=$effectiveStyle, hideShade=$hideShadeCard, width=$effectiveWidth, isLocked=$isLocked)")
             } catch (e: Exception) {
                 Log.e(TAG, "Error direct dispatch: ${e.message}")
                 AppLogger.e(TAG, "Lỗi gửi thông báo Đảo Chờ: ${e.message}", e)

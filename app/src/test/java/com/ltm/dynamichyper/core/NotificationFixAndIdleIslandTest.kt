@@ -53,4 +53,19 @@ class NotificationFixAndIdleIslandTest {
         val result = DynamicNotificationService.mergeRecentMessages(deque, listOf("Tin 3", "Tin 4", "Tin 5", "Tin 6"))
         assertEquals(listOf("Tin 2", "Tin 3", "Tin 4", "Tin 5", "Tin 6"), result)
     }
+
+    @Test
+    fun mergeRecentMessages_deduplicatesCumulativeMessagingStyleBatches() {
+        val deque = java.util.ArrayDeque<String>()
+        assertEquals(listOf("m1"), DynamicNotificationService.mergeRecentMessages(deque, listOf("m1")))
+        assertEquals(listOf("m1", "m2"), DynamicNotificationService.mergeRecentMessages(deque, listOf("m1", "m2")))
+        assertEquals(
+            listOf("m1", "m2", "m3"),
+            DynamicNotificationService.mergeRecentMessages(deque, listOf("m1", "m2", "m3"))
+        )
+        assertEquals(
+            listOf("m2", "m3", "m4", "m5", "m6"),
+            DynamicNotificationService.mergeRecentMessages(deque, listOf("m2", "m3", "m4", "m5", "m6"))
+        )
+    }
 }

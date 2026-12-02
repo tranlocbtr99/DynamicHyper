@@ -462,6 +462,9 @@ fun FullBleedRamScene(onOpenApp: () -> Unit) {
         label = "ramPhase"
     )
 
+    val ramAreaPath = remember { Path() }
+    val ramLinePath = remember { Path() }
+
     Box(modifier = Modifier.fillMaxWidth().height(218.dp)) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             val w = size.width
@@ -485,31 +488,29 @@ fun FullBleedRamScene(onOpenApp: () -> Unit) {
                 center = orbCenter
             )
 
-            // Đồ thị sóng lưu lượng RAM chất lỏng chạy ngang toàn thẻ
+            // Đồ thị sóng lưu lượng RAM chất lỏng chạy ngang toàn thẻ (tái sử dụng Path 120fps)
             val pts = history.toList()
             if (pts.size >= 2) {
-                val areaPath = Path().apply {
-                    moveTo(0f, h)
-                    pts.forEachIndexed { idx, v ->
-                        val x = w * (idx.toFloat() / (pts.size - 1))
-                        val y = h * (0.86f - v * 0.42f) + sin(phase + idx * 0.6f) * 4f
-                        lineTo(x, y)
-                    }
-                    lineTo(w, h)
-                    close()
+                ramAreaPath.reset()
+                ramAreaPath.moveTo(0f, h)
+                pts.forEachIndexed { idx, v ->
+                    val x = w * (idx.toFloat() / (pts.size - 1))
+                    val y = h * (0.86f - v * 0.42f) + sin(phase + idx * 0.6f) * 4f
+                    ramAreaPath.lineTo(x, y)
                 }
+                ramAreaPath.lineTo(w, h)
+                ramAreaPath.close()
                 drawPath(
-                    areaPath,
+                    ramAreaPath,
                     Brush.verticalGradient(listOf(OceanGlowPrimary.copy(alpha = 0.45f), OceanGlowCyan.copy(alpha = 0.14f), Color.Transparent))
                 )
-                val linePath = Path().apply {
-                    pts.forEachIndexed { idx, v ->
-                        val x = w * (idx.toFloat() / (pts.size - 1))
-                        val y = h * (0.86f - v * 0.42f) + sin(phase + idx * 0.6f) * 4f
-                        if (idx == 0) moveTo(x, y) else lineTo(x, y)
-                    }
+                ramLinePath.reset()
+                pts.forEachIndexed { idx, v ->
+                    val x = w * (idx.toFloat() / (pts.size - 1))
+                    val y = h * (0.86f - v * 0.42f) + sin(phase + idx * 0.6f) * 4f
+                    if (idx == 0) ramLinePath.moveTo(x, y) else ramLinePath.lineTo(x, y)
                 }
-                drawPath(linePath, OceanGlowCyan.copy(alpha = 0.85f), style = Stroke(width = 2.5f, cap = StrokeCap.Round))
+                drawPath(ramLinePath, OceanGlowCyan.copy(alpha = 0.85f), style = Stroke(width = 2.5f, cap = StrokeCap.Round))
             }
         }
 

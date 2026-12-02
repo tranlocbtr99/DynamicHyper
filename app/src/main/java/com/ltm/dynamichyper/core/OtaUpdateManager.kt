@@ -69,7 +69,7 @@ object OtaUpdateManager {
                 val json = connection.inputStream.bufferedReader().use { it.readText() }
                 val rootObj = if (isBetaChannel) {
                     val releases = JsonParser.parseString(json).asJsonArray
-                    // Tìm release beta mới nhất hoặc release đầu tiên
+                    if (releases.size() == 0) return@withContext null
                     var chosen = releases[0].asJsonObject
                     for (rel in releases) {
                         val relObj = rel.asJsonObject
@@ -98,9 +98,9 @@ object OtaUpdateManager {
                             break
                         }
                     }
-                    if (downloadUrl.isBlank()) {
-                        downloadUrl = "https://raw.githubusercontent.com/$GITHUB_REPO/main/release/DynamicHyper-v${tagName.removePrefix("v")}.apk"
-                    }
+                }
+                if (downloadUrl.isBlank() && tagName.isNotBlank()) {
+                    downloadUrl = "https://raw.githubusercontent.com/$GITHUB_REPO/main/release/DynamicHyper-v${tagName.removePrefix("v")}.apk"
                 }
 
                 val hasNewer = isNewerVersion(curVer, tagName)

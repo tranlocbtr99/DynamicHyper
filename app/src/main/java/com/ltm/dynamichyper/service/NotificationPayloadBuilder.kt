@@ -333,7 +333,7 @@ object NotificationPayloadBuilder {
     }
 
     private fun stripDuplicateSenderPrefix(title: String, text: String): String {
-        val t = title.trim()
+        val t = DynamicNotificationService.normalizeConversationKey(title)
         val body = text.trim()
         if (t.isEmpty() || body.isEmpty()) return body
         val prefix = "$t:"

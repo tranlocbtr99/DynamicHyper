@@ -70,6 +70,8 @@ fun PaywallDialog(
 
     var activeOrder by remember { mutableStateOf<OrderInfo?>(null) }
     var qrBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var qrLoadFailed by remember { mutableStateOf(false) }
+    var qrRetryToken by remember { mutableIntStateOf(0) }
     var remainingSec by remember { mutableIntStateOf(900) }
     var activatedState by remember { mutableStateOf<LicenseState?>(null) }
 
@@ -80,20 +82,27 @@ fun PaywallDialog(
         }
     }
 
-    // Tự động poll trạng thái thanh toán SePay mỗi 4 giây
-    LaunchedEffect(step, activeOrder?.orderCode) {
+    // Tải ảnh QR PNG mỗi khi tạo đơn mới hoặc bấm thử lại
+    LaunchedEffect(step, activeOrder?.orderCode, qrRetryToken) {
         val order = activeOrder ?: return@LaunchedEffect
         if (step != PaywallStep.QR_PAYMENT) return@LaunchedEffect
-
-        // Tải ảnh VietQR trên IO
-        qrBitmap = withContext(Dispatchers.IO) {
+        qrBitmap = null
+        qrLoadFailed = false
+        val loaded = withContext(Dispatchers.IO) {
             try {
                 URL(order.qrUrl).openStream().use { BitmapFactory.decodeStream(it) }
             } catch (_: Throwable) {
                 null
             }
         }
+        qrBitmap = loaded
+        qrLoadFailed = (loaded == null)
+    }
 
+    // Đồng hồ đếm ngược 1 giây mượt mà (tách riêng khỏi vòng poll mạng)
+    LaunchedEffect(step, activeOrder?.orderCode) {
+        val order = activeOrder ?: return@LaunchedEffect
+        if (step != PaywallStep.QR_PAYMENT) return@LaunchedEffect
         while (step == PaywallStep.QR_PAYMENT) {
             val left = ((order.expiresAt - System.currentTimeMillis()) / 1000L).toInt().coerceAtLeast(0)
             remainingSec = left
@@ -102,13 +111,29 @@ fun PaywallDialog(
                 step = PaywallStep.PLANS
                 break
             }
+            delay(1000L)
+        }
+    }
 
-            BillingApiClient.checkOrderStatus(order.orderCode).onSuccess { st ->
+    // Tự động poll trạng thái thanh toán SePay mỗi 4 giây (kèm deviceHash xác thực)
+    LaunchedEffect(step, activeOrder?.orderCode) {
+        val order = activeOrder ?: return@LaunchedEffect
+        if (step != PaywallStep.QR_PAYMENT) return@LaunchedEffect
+        val deviceHash = DeviceIdentity.getDeviceHash(context)
+        while (step == PaywallStep.QR_PAYMENT) {
+            BillingApiClient.checkOrderStatus(order.orderCode, deviceHash).onSuccess { st ->
                 if (st.status == "PAID" && !st.signedToken.isNullOrBlank()) {
-                    LicenseManager.applySignedToken(context, st.signedToken).onSuccess { newState ->
-                        activatedState = newState
-                        step = PaywallStep.SUCCESS
-                    }
+                    LicenseManager.applySignedToken(context, st.signedToken)
+                        .onSuccess { newState ->
+                            activatedState = newState
+                            step = PaywallStep.SUCCESS
+                        }
+                        .onFailure { err ->
+                            errorMsg = err.message ?: "Không thể xác thực bản quyền"
+                        }
+                } else if (st.status == "EXPIRED") {
+                    errorMsg = "Đơn hàng đã hết hạn. Vui lòng tạo lại mã QR."
+                    step = PaywallStep.PLANS
                 }
             }
             delay(4000L)
@@ -368,6 +393,7 @@ fun PaywallDialog(
                                 accentColor = OceanGlowCyan,
                                 modifier = Modifier.fillMaxWidth(),
                                 onClick = {
+                                    if (isLoading) return@LiquidActionPill
                                     val key = manualKeyInput.trim()
                                     if (key.length < 8) {
                                         errorMsg = "Vui lòng nhập mã License Key hợp lệ (dạng DH-XXXX-XXXX-XXXX)"
@@ -424,6 +450,18 @@ fun PaywallDialog(
                                             contentDescription = "VietQR",
                                             modifier = Modifier.fillMaxSize()
                                         )
+                                    } else if (qrLoadFailed) {
+                                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                            Text("Không tải được ảnh QR", color = Color(0xFF333333), fontSize = 12.sp)
+                                            Spacer(modifier = Modifier.height(8.dp))
+                                            LiquidActionPill(
+                                                text = "Tải lại QR",
+                                                icon = Icons.Default.Refresh,
+                                                active = true,
+                                                accentColor = OceanGlowPrimary,
+                                                onClick = { qrRetryToken++ }
+                                            )
+                                        }
                                     } else {
                                         CircularProgressIndicator(color = OceanGlowPrimary)
                                     }

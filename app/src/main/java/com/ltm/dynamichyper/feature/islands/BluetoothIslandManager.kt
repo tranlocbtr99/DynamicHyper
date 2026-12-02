@@ -122,7 +122,13 @@ class BluetoothIslandManager(
     ) {
         scope.launch {
             if (!prefs.isBluetoothIslandEnabled.first()) return@launch
-            val deviceName = getSafeDeviceName(device)
+            if (!com.ltm.dynamichyper.billing.LicenseManager.hasAccess(
+                    com.ltm.dynamichyper.billing.ProFeature.ADVANCED_ISLANDS
+                )
+            ) return@launch
+            val deviceName = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                getSafeDeviceName(device)
+            }
             val batteryLevel = explicitBattery ?: extractBatteryLevel(device, intent)
             val now = System.currentTimeMillis()
             val key = "$deviceName|$isDisconnected|$batteryLevel"

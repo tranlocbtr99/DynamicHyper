@@ -58,7 +58,11 @@ data class LicenseState(
     val isVerified: Boolean = false
 ) {
     val isProActive: Boolean
-        get() = isVerified && planType != PlanType.FREE
+        get() {
+            if (!isVerified || planType == PlanType.FREE) return false
+            if (planType == PlanType.LIFETIME || expiresAt == 0L) return true
+            return System.currentTimeMillis() < expiresAt
+        }
 
     fun remainingDays(nowMs: Long = System.currentTimeMillis()): Int {
         if (!isProActive) return 0

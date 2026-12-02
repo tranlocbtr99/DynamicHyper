@@ -171,15 +171,26 @@ class KeepAliveService : Service() {
         if (heartbeatJob?.isActive == true) return
         val prefs = PreferencesManager(applicationContext)
         heartbeatJob = CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            var tickCount = 0
             while (isActive) {
                 delay(5 * 60 * 1000L)
+                tickCount++
+                val hasPro = com.ltm.dynamichyper.billing.LicenseManager.hasAccess(
+                    com.ltm.dynamichyper.billing.ProFeature.NOTIFICATION_FIXER_ALL_APPS
+                )
                 val enabled = try {
                     prefs.isNotifFixHeartbeatEnabled.first()
                 } catch (_: Throwable) {
                     false
                 }
-                if (enabled) {
+                if (enabled && hasPro) {
                     NotificationFixEngine.sendPushHeartbeat(applicationContext)
+                }
+                // Tự phục hồi định kỳ (Periodic Auto-Heal) mỗi 6 giờ (72 chu kỳ x 5 phút)
+                if (tickCount % 72 == 0) {
+                    try {
+                        NotificationFixEngine.applyAllSaved(applicationContext, prefs)
+                    } catch (_: Throwable) {}
                 }
             }
         }

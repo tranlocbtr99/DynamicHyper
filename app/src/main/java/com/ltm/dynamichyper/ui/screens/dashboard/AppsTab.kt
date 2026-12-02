@@ -335,11 +335,19 @@ internal fun AppsTabScreen(
                                 modifier = Modifier.weight(1f),
                                 onClick = {
                                     scope.launch {
-                                        val chatApps = withContext(Dispatchers.IO) {
+                                        val allChatApps = withContext(Dispatchers.IO) {
                                             NotificationFixEngine.getInstalledMessagingApps(context)
                                         }
+                                        val chatApps = allChatApps.filter {
+                                            com.ltm.dynamichyper.billing.LicenseManager.canFixNotificationFor(it)
+                                        }
+                                        val lockedCount = allChatApps.size - chatApps.size
                                         if (chatApps.isEmpty()) {
-                                            Toast.makeText(context, "Không tìm thấy app nhắn tin phổ biến", Toast.LENGTH_SHORT).show()
+                                            if (lockedCount > 0) {
+                                                showPaywall = true
+                                            } else {
+                                                Toast.makeText(context, "Không tìm thấy app nhắn tin phổ biến", Toast.LENGTH_SHORT).show()
+                                            }
                                         } else {
                                             prefs.addNotifFixPackages(chatApps)
                                             if (ShizukuEngine.hasShizukuPermission()) {
@@ -351,7 +359,8 @@ internal fun AppsTabScreen(
                                                 prefs.setNotifFixLastApplied(System.currentTimeMillis())
                                                 pushHealth = withContext(Dispatchers.IO) { NotificationFixEngine.checkPushHealth(context) }
                                                 isRunningBatchFix = false
-                                                Toast.makeText(context, "Đã fix nhanh ${res.successCount}/${res.totalCount} app chat", Toast.LENGTH_SHORT).show()
+                                                val extra = if (lockedCount > 0) " (Nâng PRO để fix thêm $lockedCount app)" else ""
+                                                Toast.makeText(context, "Đã fix nhanh ${res.successCount}/${res.totalCount} app chat$extra", Toast.LENGTH_LONG).show()
                                             } else {
                                                 Toast.makeText(context, "Đã chọn ${chatApps.size} app chat. Bật Shizuku rồi bấm Fix Tất Cả.", Toast.LENGTH_LONG).show()
                                             }

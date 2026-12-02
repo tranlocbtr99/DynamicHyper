@@ -22,6 +22,7 @@ object NotificationFixEngine {
     private const val GMS_PACKAGE = "com.google.android.gms"
     private const val XMSF_PACKAGE = "com.xiaomi.xmsf"
     private const val MILLET_SETTING_KEY = "MILLET_NO_RESTRICT_APP"
+    private const val LOCKED_APPS_SETTING_KEY = "locked_apps"
 
     enum class PushConnectionState {
         CONNECTED,
@@ -34,7 +35,8 @@ object NotificationFixEngine {
         val gmsConnection: PushConnectionState,
         val isDynamicHyperInMillet: Boolean?,
         val isGmsInMillet: Boolean?,
-        val milletAppCount: Int
+        val milletAppCount: Int,
+        val frozenCount: Int = 0
     )
 
     data class BatchFixResult(
@@ -141,7 +143,17 @@ object NotificationFixEngine {
         if (safePkgs.isEmpty() || !ShizukuEngine.hasShizukuPermission()) return false
         val current = readMilletRaw()
         val merged = mergeMilletList(current, safePkgs)
-        return writeMilletList(merged)
+        val ok = writeMilletList(merged)
+        // Đồng bộ khóa chống dọn RAM (locked_apps) trên HyperOS
+        try {
+            val (_, lockedRaw) = ShizukuEngine.execCommand("settings get system $LOCKED_APPS_SETTING_KEY", timeoutSeconds = 3L)
+            val mergedLocked = mergeMilletList(lockedRaw, safePkgs).replace("'", "")
+            ShizukuEngine.execCommand(
+                "settings put system $LOCKED_APPS_SETTING_KEY '$mergedLocked' >/dev/null 2>&1; echo OK",
+                timeoutSeconds = 3L
+            )
+        } catch (_: Throwable) {}
+        return ok
     }
 
     fun removeFromMilletNoRestrict(packages: Collection<String>): Boolean {
@@ -149,7 +161,16 @@ object NotificationFixEngine {
         if (safePkgs.isEmpty() || !ShizukuEngine.hasShizukuPermission()) return false
         val current = readMilletRaw()
         val updated = removeFromMilletList(current, safePkgs)
-        return writeMilletList(updated)
+        val ok = writeMilletList(updated)
+        try {
+            val (_, lockedRaw) = ShizukuEngine.execCommand("settings get system $LOCKED_APPS_SETTING_KEY", timeoutSeconds = 3L)
+            val updatedLocked = removeFromMilletList(lockedRaw, safePkgs).replace("'", "")
+            ShizukuEngine.execCommand(
+                "settings put system $LOCKED_APPS_SETTING_KEY '$updatedLocked' >/dev/null 2>&1; echo OK",
+                timeoutSeconds = 3L
+            )
+        } catch (_: Throwable) {}
+        return ok
     }
 
     data class FixResult(
@@ -361,11 +382,17 @@ object NotificationFixEngine {
             else -> PushConnectionState.UNKNOWN
         }
         val milletSet = parseMilletList(readMilletRaw())
+        val (_, fzOut) = ShizukuEngine.execCommand(
+            "dumpsys greezer 2>/dev/null | grep -c 'FZ uid ='",
+            timeoutSeconds = 3L
+        )
+        val frozenCount = fzOut.trim().toIntOrNull() ?: 0
         return PushHealthReport(
             gmsConnection = connState,
             isDynamicHyperInMillet = milletSet.contains(context.packageName),
             isGmsInMillet = milletSet.contains(GMS_PACKAGE),
-            milletAppCount = milletSet.size
+            milletAppCount = milletSet.size,
+            frozenCount = frozenCount
         )
     }
 

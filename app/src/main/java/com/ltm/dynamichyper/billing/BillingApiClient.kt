@@ -39,9 +39,10 @@ object BillingApiClient {
         }
     }
 
-    suspend fun checkOrderStatus(orderCode: String): Result<OrderStatusResponse> = withContext(Dispatchers.IO) {
+    suspend fun checkOrderStatus(orderCode: String, deviceHash: String): Result<OrderStatusResponse> = withContext(Dispatchers.IO) {
         runCatching {
-            val raw = request("GET", "${baseUrl()}/v1/orders/$orderCode/status", null)
+            val encodedHash = java.net.URLEncoder.encode(deviceHash, "UTF-8")
+            val raw = request("GET", "${baseUrl()}/v1/orders/$orderCode/status?deviceHash=$encodedHash", null)
             gson.fromJson(raw, OrderStatusResponse::class.java) ?: OrderStatusResponse(error = "Phản hồi rỗng")
         }
     }

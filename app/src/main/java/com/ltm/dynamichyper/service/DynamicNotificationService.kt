@@ -111,7 +111,10 @@ class DynamicNotificationService : NotificationListenerService() {
 
         serviceScope.launch {
             prefs.isVpnIslandEnabled.collect { enabled ->
-                if (enabled) {
+                if (enabled && com.ltm.dynamichyper.billing.LicenseManager.hasAccess(
+                        com.ltm.dynamichyper.billing.ProFeature.ADVANCED_ISLANDS
+                    )
+                ) {
                     vpnIslandManager.startListening()
                 } else {
                     vpnIslandManager.stopListening()
@@ -210,7 +213,10 @@ class DynamicNotificationService : NotificationListenerService() {
         if (CallIslandManager.isCallNotification(sbn)) {
             Log.i(TAG, "Incoming call detected from ${sbn.packageName}")
             serviceScope.launch {
-                if (prefs.isCallIslandEnabled.first()) {
+                if (prefs.isCallIslandEnabled.first() && com.ltm.dynamichyper.billing.LicenseManager.hasAccess(
+                        com.ltm.dynamichyper.billing.ProFeature.ADVANCED_ISLANDS
+                    )
+                ) {
                     mediaIslandManager.pauseTemporarilyForNotification(15000L)
                     IdleIslandManager.setBlockerStatic("call", true)
                     callIslandManager.handleCallNotification(sbn)
@@ -221,7 +227,10 @@ class DynamicNotificationService : NotificationListenerService() {
 
         if (ScreenRecordingIslandManager.isScreenRecordingNotification(sbn)) {
             serviceScope.launch {
-                if (prefs.isScreenRecordingIslandEnabled.first()) {
+                if (prefs.isScreenRecordingIslandEnabled.first() && com.ltm.dynamichyper.billing.LicenseManager.hasAccess(
+                        com.ltm.dynamichyper.billing.ProFeature.ADVANCED_ISLANDS
+                    )
+                ) {
                     IdleIslandManager.setBlockerStatic("record", true)
                     ScreenRecordingIslandManager.showRecordingIsland(this@DynamicNotificationService, sbn)
                 }
@@ -381,11 +390,14 @@ class DynamicNotificationService : NotificationListenerService() {
                 val ownIslandAlive = liveOwnIds.contains(islandId) || (removedAt != null && now - removedAt < 4000L)
                 if ((!externalAlive && removedAt == null) || (removedAt != null && !ownIslandAlive)) {
                     iterator.remove()
+                    expandingNotificationKeys.remove(key)
                     intentionallyRemovedKeys.remove(key)
                     activeDismissJobs.remove(key)?.cancel()
                     lastNotificationContent.remove(key)
                     val stillReferenced = activeDynamicIslands.values.any { it == islandId }
                     if (!stillReferenced) {
+                        messageHistoryByIslandId.remove(islandId)
+                        messageHistoryUpdatedAt.remove(islandId)
                         IslandProbe.cancelTrack(islandId)
                         ShizukuEngine.clearPostedActiveId(islandId)
                         try {
@@ -470,11 +482,9 @@ class DynamicNotificationService : NotificationListenerService() {
         // 3. Nhận diện thông báo gắn với cửa sổ Bong bóng chat (Android Bubble FLAG_BUBBLE / bubbleMetadata / Messenger id 20000..20999)
         val isBubbleAttached = isBubbleAttachedNotification(sbn)
         if (isBubbleAttached && suppressBubble) {
-            // Khi bật "Tắt Thông Báo Bong Bóng Chat Lặp Lại":
-            // Nếu đây là thông báo Bubble container phụ của Messenger (id in 20000..20999) hoặc bong bóng đang mở trên màn hình,
-            // hoặc nội dung của người gửi này đã được hiển thị trên Đảo rồi -> BỎ QUA 100% và KHÔNG gọi cancelNotification!
-            val senderKey = "${sbn.packageName}|$title"
-            val bubbleContentKey = "${sbn.packageName}|$title|$text|-1"
+            val normBubbleTitle = normalizeConversationKey(title)
+            val senderKey = "${sbn.packageName}|$normBubbleTitle"
+            val bubbleContentKey = "${sbn.packageName}|$normBubbleTitle|$text|-1"
             val lastContentForSender = lastContentPerSender[senderKey]
             val lastTimeForSender = lastSenderTimestamp[senderKey] ?: 0L
             val isMessengerSecondaryBubble = (sbn.packageName == "com.facebook.orca" && sbn.id in 20000..20999)
@@ -565,6 +575,9 @@ class DynamicNotificationService : NotificationListenerService() {
         AppLogger.i(TAG, "Notif ${sbn.packageName}: locked=$lockedNow, suppressFloat=$suppressFloat, cancelOriginal=$willCancelOriginal, shade=$showInNotificationShade")
         val preserveOriginalSound = prefs.isIslandSoundEnabled.first()
 
+        val hasAdvancedPro = com.ltm.dynamichyper.billing.LicenseManager.hasAccess(
+            com.ltm.dynamichyper.billing.ProFeature.ADVANCED_ISLANDS
+        )
         val notification = NotificationPayloadBuilder.buildAppFocusNotification(
             context = this,
             sbn = sbn,
@@ -574,13 +587,13 @@ class DynamicNotificationService : NotificationListenerService() {
             isAlarm = isAlarm,
             progressPercent = progressPercent,
             isNewMessage = isNewMessage,
-            isPaletteEnabled = prefs.isPaletteColorEnabled.first(),
-            isGradientGlow = prefs.isNotificationGradientGlow.first(),
+            isPaletteEnabled = hasAdvancedPro && prefs.isPaletteColorEnabled.first(),
+            isGradientGlow = hasAdvancedPro && prefs.isNotificationGradientGlow.first(),
             dynamicIslandId = dynamicIslandId,
             showInNotificationShade = showInNotificationShade,
             suppressFloat = suppressFloat,
             inboxLines = inboxLines,
-            isLiquidStyle = prefs.isLiquidNotificationStyle.first()
+            isLiquidStyle = hasAdvancedPro && prefs.isLiquidNotificationStyle.first()
         )
 
         FocusProtocolHelper.postNotificationSafely(this, dynamicIslandId, notification, scope = serviceScope)
@@ -901,7 +914,14 @@ class DynamicNotificationService : NotificationListenerService() {
             if (!msgs.isNullOrEmpty()) {
                 val lastBundle = msgs.last() as? android.os.Bundle
                 val msgText = lastBundle?.getCharSequence("text")?.toString()?.trim()
-                val sender = lastBundle?.getCharSequence("sender")?.toString()?.trim()
+                val personName = try {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                        @Suppress("DEPRECATION")
+                        (lastBundle?.getParcelable<android.app.Person>("sender_person"))?.name?.toString()?.trim()
+                    } else null
+                } catch (_: Throwable) { null }
+                val sender = personName?.takeIf { it.isNotBlank() }
+                    ?: lastBundle?.getCharSequence("sender")?.toString()?.trim()
                 if (!msgText.isNullOrBlank()) {
                     return if (!sender.isNullOrBlank() && !msgText.startsWith(sender)) "$sender: $msgText" else msgText
                 }
@@ -986,16 +1006,37 @@ class DynamicNotificationService : NotificationListenerService() {
         }
 
         /**
-         * Gộp danh sách tin nhắn mới vào hàng đợi tối đa [maxCount] tin (không lặp dòng liền kề).
+         * Gộp danh sách tin nhắn mới vào hàng đợi tối đa [maxCount] tin bằng khớp hậu tố (suffix-overlap):
+         * Chống trùng lặp 100% khi Messenger/WhatsApp/Zalo gửi mảng cộng dồn [m1] -> [m1, m2] -> [m1, m2, m3].
          */
         internal fun mergeRecentMessages(
             history: java.util.ArrayDeque<String>,
             incoming: List<String>,
             maxCount: Int = 5
         ): List<String> {
-            for (raw in incoming) {
-                val line = raw.trim()
-                if (line.isBlank()) continue
+            val cleanedIncoming = incoming.map { it.trim() }.filter { it.isNotBlank() }
+            if (cleanedIncoming.isEmpty()) return history.toList()
+
+            val existingList = history.toList()
+            // Tìm độ dài khớp dài nhất giữa phần đuôi của existingList và phần đầu của cleanedIncoming
+            var overlap = 0
+            val maxPossible = minOf(existingList.size, cleanedIncoming.size)
+            for (k in maxPossible downTo 1) {
+                var match = true
+                for (i in 0 until k) {
+                    if (existingList[existingList.size - k + i] != cleanedIncoming[i]) {
+                        match = false
+                        break
+                    }
+                }
+                if (match) {
+                    overlap = k
+                    break
+                }
+            }
+
+            val toAppend = cleanedIncoming.drop(overlap)
+            for (line in toAppend) {
                 if (history.peekLast() != line) {
                     if (history.size >= maxCount) history.removeFirst()
                     history.addLast(line)

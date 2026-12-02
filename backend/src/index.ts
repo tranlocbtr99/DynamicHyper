@@ -277,6 +277,7 @@ export default {
       const statusMatch = path.match(/^\/v1\/orders\/([A-Za-z0-9]+)\/status$/);
       if (request.method === "GET" && statusMatch) {
         const orderCode = statusMatch[1].toUpperCase();
+        const reqDeviceHash = (url.searchParams.get("deviceHash") || "").trim();
         const order = await env.DB.prepare(
           "SELECT * FROM orders WHERE order_code = ?"
         )
@@ -292,6 +293,9 @@ export default {
           }>();
 
         if (!order) return json({ error: "Không tìm thấy đơn hàng" }, 404);
+        if (reqDeviceHash && !timingSafeEqual(reqDeviceHash, order.device_hash)) {
+          return json({ error: "Không có quyền truy cập đơn hàng này" }, 403);
+        }
 
         const now = Date.now();
         if (order.status === "PENDING" && now > order.expires_at) {
@@ -304,6 +308,9 @@ export default {
         }
 
         if (order.status === "PAID" && order.license_key) {
+          if (!reqDeviceHash) {
+            return json({ error: "Thiếu deviceHash xác thực đơn hàng" }, 403);
+          }
           const lic = await env.DB.prepare(
             "SELECT * FROM licenses WHERE license_key = ?"
           )
@@ -356,7 +363,8 @@ export default {
         }
 
         const rawText = `${payload.content || ""} ${payload.description || ""}`;
-        const match = rawText.toUpperCase().match(/\bDH\d{6}\b/);
+        // Hỗ trợ cả trường hợp ngân hàng MB nối liền chữ không có khoảng trắng (VD: MBVCB.DH123456 hoặc DH123456FT)
+        const match = rawText.toUpperCase().match(/DH\d{6}/);
         if (!match) {
           return json({ success: true, ignored: "no_order_code" });
         }
@@ -375,7 +383,7 @@ export default {
             status: string;
           }>();
 
-        if (!order || order.status === "PAID") {
+        if (!order || order.status !== "PENDING") {
           return json({ success: true, ignored: "already_processed_or_missing" });
         }
         if (amount < order.amount_vnd) {
@@ -383,12 +391,38 @@ export default {
         }
 
         const now = Date.now();
+        const txId = String(payload.referenceCode || payload.id || orderCode);
+        // Khóa nguyên tử (atomic claim) chống SePay gửi 2 webhook song song sinh 2 key
+        const claim = await env.DB.prepare(
+          `UPDATE orders SET status = 'PAID', gateway_tx_id = ?, paid_at = ?
+           WHERE order_code = ? AND status = 'PENDING'`
+        )
+          .bind(txId, now, orderCode)
+          .run();
+        if (!claim.meta?.changes || claim.meta.changes < 1) {
+          return json({ success: true, ignored: "concurrent_already_claimed" });
+        }
+
         const plan = getPlans(env).find((p) => p.code === order.plan_type);
         const durationDays = plan?.durationDays ?? null;
-        const expiresAt = durationDays ? now + durationDays * DAY_MS : null;
+        // Cộng dồn thời hạn nếu thiết bị đã có gói có thời hạn còn hiệu lực
+        let baseStart = now;
+        if (durationDays !== null) {
+          const curActive = await env.DB.prepare(
+            `SELECT MAX(l.expires_at) AS max_exp
+             FROM license_activations a
+             JOIN licenses l ON l.license_key = a.license_key
+             WHERE a.device_hash = ? AND l.status = 'ACTIVE' AND l.expires_at IS NOT NULL AND l.expires_at > ?`
+          )
+            .bind(order.device_hash, now)
+            .first<{ max_exp: number | null }>();
+          if (curActive?.max_exp && curActive.max_exp > now) {
+            baseStart = curActive.max_exp;
+          }
+        }
+        const expiresAt = durationDays ? baseStart + durationDays * DAY_MS : null;
         const maxDevices = Number(env.MAX_DEVICES || "1");
         const licenseKey = generateLicenseKey();
-        const txId = String(payload.referenceCode || payload.id || orderCode);
 
         await env.DB.batch([
           env.DB.prepare(
@@ -408,9 +442,8 @@ export default {
              VALUES (?, ?, ?)`
           ).bind(licenseKey, order.device_hash, now),
           env.DB.prepare(
-            `UPDATE orders SET status = 'PAID', license_key = ?, gateway_tx_id = ?, paid_at = ?
-             WHERE order_code = ?`
-          ).bind(licenseKey, txId, now, orderCode),
+            `UPDATE orders SET license_key = ? WHERE order_code = ?`
+          ).bind(licenseKey, orderCode),
         ]);
 
         return json({ success: true, orderCode, licenseKey });
@@ -602,6 +635,9 @@ export default {
           };
           const planType = (body.planType || "LIFETIME") as PlanCode;
           const plan = getPlans(env).find((p) => p.code === planType);
+          if (!plan) {
+            return json({ error: "Gói không hợp lệ (MONTHLY|QUARTERLY|YEARLY|LIFETIME)" }, 400);
+          }
           const durationDays =
             planType === "LIFETIME"
               ? null

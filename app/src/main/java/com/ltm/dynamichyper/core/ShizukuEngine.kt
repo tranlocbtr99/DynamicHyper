@@ -464,56 +464,59 @@ object ShizukuEngine {
             return
         }
 
-        var path: String
-        notifyMutex.withLock {
-            val hasXmsf = RomDiagnostics.isXmsfInstalled(context)
-            if (hasShizukuPermission()) {
-                val isolated = if (hasXmsf) {
-                    if (!XmsfNetworkHelper.isBlockedInCurrentSession) {
-                        applyXmsfBypass(context)
+        var path: String = ""
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            notifyMutex.withLock {
+                val hasXmsf = RomDiagnostics.isXmsfInstalled(context)
+                if (hasShizukuPermission()) {
+                    val isolated = if (hasXmsf) {
+                        if (!XmsfNetworkHelper.isBlockedInCurrentSession) {
+                            applyXmsfBypass(context)
+                        } else {
+                            XmsfNetworkHelper.ensureXmsfBlocked(context)
+                        }
                     } else {
-                        XmsfNetworkHelper.ensureXmsfBlocked(context)
+                        true
+                    }
+                    if (isolated) {
+                        markOneTimeActivated(context)
+                    } else if (hasXmsf) {
+                        AppLogger.w(TAG, "Khóa mạng XMSF thất bại (id=$id): đảo có thể bị XMSF xóa")
+                    }
+                    try {
+                        NotificationManagerCompat.from(context).notify(id, notification)
+                        postedActiveIds.add(id)
+                    } catch (se: SecurityException) {
+                        Log.w(TAG, "Thiếu quyền POST_NOTIFICATIONS (id=$id): ${se.message}")
+                        return@withLock
+                    }
+                    Log.d(TAG, "✓ Đã bắn Focus Notification thành công (id=$id, keepBlocked=true)")
+                    path = when {
+                        !hasXmsf -> "direct (máy không có XMSF)"
+                        isolated -> "đã khóa XMSF đa tầng bền vững (Shizuku đang bật)"
+                        else -> "cách ly XMSF FAILED"
                     }
                 } else {
-                    true
-                }
-                if (isolated) {
-                    markOneTimeActivated(context)
-                } else if (hasXmsf) {
-                    AppLogger.w(TAG, "Khóa mạng XMSF thất bại (id=$id): đảo có thể bị XMSF xóa")
-                }
-                try {
-                    NotificationManagerCompat.from(context).notify(id, notification)
-                    postedActiveIds.add(id)
-                } catch (se: SecurityException) {
-                    Log.w(TAG, "Thiếu quyền POST_NOTIFICATIONS (id=$id): ${se.message}")
-                    return
-                }
-                Log.d(TAG, "✓ Đã bắn Focus Notification thành công (id=$id, keepBlocked=true)")
-                path = when {
-                    !hasXmsf -> "direct (máy không có XMSF)"
-                    isolated -> "đã khóa XMSF đa tầng bền vững (Shizuku đang bật)"
-                    else -> "cách ly XMSF FAILED"
-                }
-            } else {
-                try {
-                    NotificationManagerCompat.from(context).notify(id, notification)
-                    postedActiveIds.add(id)
-                } catch (se: SecurityException) {
-                    Log.w(TAG, "Thiếu quyền POST_NOTIFICATIONS (id=$id): ${se.message}")
-                    return
-                }
-                val sameBoot = isIsolatedInCurrentBoot(context)
-                val everActivated = isOneTimeOptimizationActive(context)
-                Log.d(TAG, "✓ Đã bắn Focus Notification ở chế độ độc lập (id=$id, sameBoot=$sameBoot, ever=$everActivated)")
-                path = when {
-                    !hasXmsf -> "direct (máy không có XMSF)"
-                    sameBoot -> "chế độ độc lập (XMSF đã khóa đa tầng, Tùy chọn nhà phát triển / Shizuku đã tắt)"
-                    everActivated -> "chế độ độc lập sau khởi động lại (NetPolicy/AppOps, Shizuku tắt)"
-                    else -> "hybrid Focus + Android 16 Promoted LiveUpdate (chưa từng kích hoạt Shizuku)"
+                    try {
+                        NotificationManagerCompat.from(context).notify(id, notification)
+                        postedActiveIds.add(id)
+                    } catch (se: SecurityException) {
+                        Log.w(TAG, "Thiếu quyền POST_NOTIFICATIONS (id=$id): ${se.message}")
+                        return@withLock
+                    }
+                    val sameBoot = isIsolatedInCurrentBoot(context)
+                    val everActivated = isOneTimeOptimizationActive(context)
+                    Log.d(TAG, "✓ Đã bắn Focus Notification ở chế độ độc lập (id=$id, sameBoot=$sameBoot, ever=$everActivated)")
+                    path = when {
+                        !hasXmsf -> "direct (máy không có XMSF)"
+                        sameBoot -> "chế độ độc lập (XMSF đã khóa đa tầng, Tùy chọn nhà phát triển / Shizuku đã tắt)"
+                        everActivated -> "chế độ độc lập sau khởi động lại (NetPolicy/AppOps, Shizuku tắt)"
+                        else -> "hybrid Focus + Android 16 Promoted LiveUpdate (chưa từng kích hoạt Shizuku)"
+                    }
                 }
             }
         }
+        if (path.isEmpty()) return
         if (!skipProbe) {
             IslandProbe.track(context, id, path)
         }

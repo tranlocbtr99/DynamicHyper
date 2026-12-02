@@ -1,0 +1,357 @@
+package com.ltm.dynamichyper.feature.islands
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.graphics.PixelFormat
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.WindowManager
+import android.widget.FrameLayout
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.setViewTreeLifecycleOwner
+import androidx.lifecycle.setViewTreeViewModelStoreOwner
+import androidx.savedstate.SavedStateRegistry
+import androidx.savedstate.SavedStateRegistryController
+import androidx.savedstate.SavedStateRegistryOwner
+import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import com.ltm.dynamichyper.MainActivity
+import com.ltm.dynamichyper.billing.LicenseManager
+import com.ltm.dynamichyper.billing.ProFeature
+import com.ltm.dynamichyper.ui.liquid.LiquidSprings
+import com.ltm.dynamichyper.ui.liquid.liquidPress
+import com.ltm.dynamichyper.ui.theme.DynamicHyperTheme
+import com.ltm.dynamichyper.ui.theme.GlassHairlineBottom
+import com.ltm.dynamichyper.ui.theme.GlassHairlineTop
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+/**
+ * Thẻ bung nổi 120fps thuần WindowManager (`TYPE_APPLICATION_OVERLAY`):
+ * - KHÔNG mở Activity mới -> 0ms chuyển cảnh, không khựng, không làm đen thanh trạng thái.
+ * - `FLAG_NOT_FOCUSABLE | FLAG_NOT_TOUCH_MODAL` + `WRAP_CONTENT` -> 100% thao tác chạm/cuộn/gõ phím
+ *   ở phần màn hình bên dưới đi thẳng xuống ứng dụng đang mở.
+ * - KHÔNG dùng quyền Trợ năng.
+ */
+object LiquidExpandOverlayController {
+
+    const val ACTION_SHOW_LIQUID_EXPAND = "com.ltm.dynamichyper.ACTION_SHOW_LIQUID_EXPAND"
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var rootContainer: FrameLayout? = null
+    private var lifecycleOwner: OverlayLifecycleOwner? = null
+    private var dismissTokenState by mutableIntStateOf(0)
+    private var currentForcedStyle by mutableStateOf<String?>(null)
+
+    fun show(context: Context, forcedStyle: String? = null) {
+        val appCtx = context.applicationContext
+        val isProStyle = forcedStyle == "weather" || forcedStyle == "battery_temp" || forcedStyle == "ram_usage"
+        if (isProStyle && !LicenseManager.hasAccess(ProFeature.ANIMATED_IDLE_STYLES)) {
+            openMainApp(appCtx)
+            return
+        }
+
+        // Nếu chưa có quyền "Hiển thị trên ứng dụng khác", fallback an toàn sang LiquidIslandExpandActivity
+        if (!Settings.canDrawOverlays(appCtx)) {
+            try {
+                appCtx.startActivity(
+                    Intent(appCtx, LiquidIslandExpandActivity::class.java).apply {
+                        putExtra(LiquidIslandExpandActivity.EXTRA_STYLE, forcedStyle)
+                        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_NO_ANIMATION
+                    }
+                )
+            } catch (_: Throwable) {}
+            return
+        }
+
+        mainHandler.post {
+            showOnMain(appCtx, forcedStyle)
+        }
+    }
+
+    fun dismissNow() {
+        mainHandler.post {
+            detachInternal()
+        }
+    }
+
+    private fun showOnMain(appCtx: Context, forcedStyle: String?) {
+        currentForcedStyle = forcedStyle
+        if (rootContainer != null) {
+            // Đã mở sẵn -> chỉ cập nhật nội dung tại chỗ, không tạo lại cửa sổ
+            return
+        }
+
+        val wm = appCtx.getSystemService(Context.WINDOW_SERVICE) as? WindowManager ?: return
+        val owner = OverlayLifecycleOwner()
+        owner.performRestore()
+        owner.handleEvent(Lifecycle.Event.ON_CREATE)
+        owner.handleEvent(Lifecycle.Event.ON_START)
+        owner.handleEvent(Lifecycle.Event.ON_RESUME)
+        lifecycleOwner = owner
+
+        val statusBarHeight = getStatusBarHeightPx(appCtx)
+        val topMarginPx = statusBarHeight + (6 * appCtx.resources.displayMetrics.density).toInt()
+
+        val container = object : FrameLayout(appCtx) {
+            override fun dispatchTouchEvent(ev: MotionEvent?): Boolean {
+                if (ev?.action == MotionEvent.ACTION_OUTSIDE) {
+                    dismissTokenState++
+                    return false
+                }
+                return super.dispatchTouchEvent(ev)
+            }
+        }
+        container.setViewTreeLifecycleOwner(owner)
+        container.setViewTreeSavedStateRegistryOwner(owner)
+        container.setViewTreeViewModelStoreOwner(owner)
+
+        val composeView = ComposeView(appCtx).apply {
+            setViewTreeLifecycleOwner(owner)
+            setViewTreeSavedStateRegistryOwner(owner)
+            setViewTreeViewModelStoreOwner(owner)
+            setContent {
+                DynamicHyperTheme {
+                    FloatingLiquidExpandCard(
+                        forcedStyle = currentForcedStyle,
+                        externalDismissToken = dismissTokenState,
+                        onDismissFinished = { detachInternal() },
+                        onOpenApp = {
+                            openMainApp(appCtx)
+                            detachInternal()
+                        }
+                    )
+                }
+            }
+        }
+        container.addView(
+            composeView,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT
+            )
+        )
+
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            y = topMarginPx
+            windowAnimations = 0
+        }
+
+        try {
+            wm.addView(container, params)
+            rootContainer = container
+            LiquidIslandStateBus.isExpandCardOpen = true
+        } catch (_: Throwable) {
+            owner.destroy()
+            lifecycleOwner = null
+        }
+    }
+
+    private fun detachInternal() {
+        val container = rootContainer
+        rootContainer = null
+        LiquidIslandStateBus.isExpandCardOpen = false
+        if (container != null) {
+            try {
+                val wm = container.context.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
+                wm?.removeViewImmediate(container)
+            } catch (_: Throwable) {}
+        }
+        lifecycleOwner?.destroy()
+        lifecycleOwner = null
+    }
+
+    private fun openMainApp(context: Context) {
+        try {
+            context.startActivity(
+                Intent(context, MainActivity::class.java).apply {
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                }
+            )
+        } catch (_: Throwable) {}
+    }
+
+    private fun getStatusBarHeightPx(context: Context): Int {
+        val resId = context.resources.getIdentifier("status_bar_height", "dimen", "android")
+        return if (resId > 0) context.resources.getDimensionPixelSize(resId)
+        else (34 * context.resources.displayMetrics.density).toInt()
+    }
+
+    private class OverlayLifecycleOwner : LifecycleOwner, ViewModelStoreOwner, SavedStateRegistryOwner {
+        private val registry = LifecycleRegistry(this)
+        private val savedStateController = SavedStateRegistryController.create(this)
+        override val viewModelStore = ViewModelStore()
+        override val lifecycle: Lifecycle get() = registry
+        override val savedStateRegistry: SavedStateRegistry get() = savedStateController.savedStateRegistry
+
+        fun performRestore() {
+            savedStateController.performRestore(null)
+        }
+
+        fun handleEvent(event: Lifecycle.Event) {
+            registry.handleLifecycleEvent(event)
+        }
+
+        fun destroy() {
+            try {
+                registry.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
+                registry.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
+                registry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
+            } catch (_: Throwable) {}
+            viewModelStore.clear()
+        }
+    }
+}
+
+class LiquidExpandBroadcastReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent?) {
+        if (intent?.action == LiquidExpandOverlayController.ACTION_SHOW_LIQUID_EXPAND) {
+            val style = intent.getStringExtra(LiquidIslandExpandActivity.EXTRA_STYLE)
+            LiquidExpandOverlayController.show(context, style)
+        }
+    }
+}
+
+@Composable
+private fun FloatingLiquidExpandCard(
+    forcedStyle: String?,
+    externalDismissToken: Int,
+    onDismissFinished: () -> Unit,
+    onOpenApp: () -> Unit
+) {
+    val busSnapshot by LiquidIslandStateBus.current.collectAsState()
+    var visible by remember { mutableStateOf(false) }
+    var isClosing by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+
+    fun dismissSmooth() {
+        if (isClosing) return
+        isClosing = true
+        scope.launch {
+            visible = false
+            delay(135)
+            onDismissFinished()
+        }
+    }
+
+    LaunchedEffect(Unit) { visible = true }
+    LaunchedEffect(externalDismissToken) {
+        if (externalDismissToken > 0) dismissSmooth()
+    }
+
+    val scale by animateFloatAsState(
+        targetValue = if (visible) 1f else 0.78f,
+        animationSpec = LiquidSprings.droplet(),
+        label = "floatingExpandScale"
+    )
+    val alpha by animateFloatAsState(
+        targetValue = if (visible) 1f else 0f,
+        animationSpec = tween(130),
+        label = "floatingExpandAlpha"
+    )
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .wrapContentHeight()
+            .padding(horizontal = 14.dp),
+        contentAlignment = Alignment.TopCenter
+    ) {
+        val cardShape = RoundedCornerShape(32.dp)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                    this.alpha = alpha
+                    transformOrigin = TransformOrigin(0.5f, 0f)
+                }
+                .pointerInput(Unit) {
+                    detectVerticalDragGestures { _, dragAmount ->
+                        if (dragAmount < -14f) dismissSmooth()
+                    }
+                }
+                .clip(cardShape)
+                .border(
+                    width = 1.dp,
+                    brush = Brush.verticalGradient(listOf(GlassHairlineTop, GlassHairlineBottom)),
+                    shape = cardShape
+                )
+        ) {
+            when {
+                forcedStyle == "weather" -> FullBleedWeatherScene(onOpenApp = onOpenApp)
+                forcedStyle == "battery_temp" -> FullBleedBatteryOrChargingScene(null, isChargingMode = false, onOpenApp = onOpenApp)
+                forcedStyle == "ram_usage" -> FullBleedRamScene(onOpenApp = onOpenApp)
+                busSnapshot != null -> {
+                    val snap = busSnapshot!!
+                    when (snap.kind) {
+                        LiquidIslandStateBus.IslandKind.IDLE_WEATHER -> FullBleedWeatherScene(onOpenApp = onOpenApp)
+                        LiquidIslandStateBus.IslandKind.IDLE_BATTERY -> FullBleedBatteryOrChargingScene(snap, isChargingMode = false, onOpenApp = onOpenApp)
+                        LiquidIslandStateBus.IslandKind.IDLE_RAM -> FullBleedRamScene(onOpenApp = onOpenApp)
+                        LiquidIslandStateBus.IslandKind.CHARGING -> FullBleedBatteryOrChargingScene(snap, isChargingMode = true, onOpenApp = onOpenApp)
+                        LiquidIslandStateBus.IslandKind.MEDIA -> FullBleedMediaScene(snap, onDismiss = { dismissSmooth() })
+                        LiquidIslandStateBus.IslandKind.NOTIFICATION -> FullBleedNotificationScene(snap, onDismiss = { dismissSmooth() })
+                        LiquidIslandStateBus.IslandKind.CALL -> FullBleedCallScene(snap, onDismiss = { dismissSmooth() })
+                        else -> FullBleedSystemStatusScene(snap, onOpenApp = onOpenApp)
+                    }
+                }
+                else -> FullBleedWeatherScene(onOpenApp = onOpenApp)
+            }
+
+            // Vùng chạm rộng (84dp x 24dp) ở cạnh dưới để bấm/vuốt thu gọn dễ dàng
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .size(width = 84.dp, height = 22.dp)
+                    .liquidPress(onClick = { dismissSmooth() }),
+                contentAlignment = Alignment.BottomCenter
+            ) {
+                Box(
+                    modifier = Modifier
+                        .padding(bottom = 5.dp)
+                        .width(42.dp)
+                        .height(4.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.42f))
+                )
+            }
+        }
+    }
+}

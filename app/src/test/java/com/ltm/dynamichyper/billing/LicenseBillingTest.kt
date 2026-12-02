@@ -84,6 +84,24 @@ class LicenseBillingTest {
         assertTrue(LicenseManager.canFixNotificationFor("org.telegram.messenger"))
         assertTrue(LicenseManager.hasAccess(ProFeature.HIDE_IDLE_SHADE_AND_TILE))
         assertTrue(LicenseManager.hasAccess(ProFeature.ANIMATED_IDLE_STYLES))
+
+        // Expired timed license must auto-lock even while process stays alive
+        LicenseManager.setStateForTest(
+            LicenseState(planType = PlanType.MONTHLY, expiresAt = System.currentTimeMillis() - 5000L, isVerified = true)
+        )
+        assertFalse(LicenseManager.isProActive)
         LicenseManager.setStateForTest(LicenseState())
+    }
+
+    @Test
+    fun appIntegrityGuard_decodesObfuscatedKeysAccurately() {
+        assertEquals(
+            "MCowBQYDK2VwAyEAsBstxd+gC2PmlQo6FhsnMfdC9t5VGBZWRTGJfGSOdfU=",
+            AppIntegrityGuard.decodePublicKey()
+        )
+        assertEquals(
+            "a364e84156ffcf3e6553f82f5280d1e74d484184d82ffefc973cdef310a8befb",
+            AppIntegrityGuard.decodeExpectedCertSha256()
+        )
     }
 }
