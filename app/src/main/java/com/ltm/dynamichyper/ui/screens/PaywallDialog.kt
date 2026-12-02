@@ -232,11 +232,42 @@ fun PaywallDialog(
 
                 when (step) {
                     PaywallStep.PLANS -> {
+                        // Thẻ hiển thị gói PRO hiện tại + Mã License Key để khách lưu trữ phòng khi đổi máy
+                        if (licenseState.isProActive) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(18.dp))
+                                    .background(AppleGreen.copy(alpha = 0.14f))
+                                    .border(1.dp, AppleGreen.copy(alpha = 0.45f), RoundedCornerShape(18.dp))
+                                    .padding(12.dp)
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Default.Verified, null, tint = AppleGreen, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = when (licenseState.planType) {
+                                            PlanType.LIFETIME -> "Đang dùng: PRO Trọn Đời (Vĩnh viễn)"
+                                            else -> "Đang dùng: ${licenseState.planType.displayName} · Còn ${licenseState.remainingDays()} ngày"
+                                        },
+                                        color = Color.White,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                if (!licenseState.licenseKey.isNullOrBlank()) {
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    InfoCopyRow("Mã License Key", licenseState.licenseKey!!, licenseState.licenseKey!!, context)
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(12.dp))
+                        }
+
                         // Quyền lợi PRO ngắn gọn
                         val perks = listOf(
                             "Ẩn thẻ Đảo Chờ khỏi thanh thông báo + Nút Thanh công cụ",
                             "Fix trễ thông báo toàn bộ ứng dụng + GCM Heartbeat (Mess & Zalo miễn phí)",
-                            "Đảo Chờ Thời tiết / Pin / RAM Live + Thẻ bung 120fps",
+                            "6 Đảo Chờ 120fps Liquid Glass 3.0 (Thời tiết, Pin/W, RAM/ZRAM, CPU/GPU, Mạng/Ping, Đồng hồ)",
                             "Đảo Cuộc Gọi, Quay màn hình, Bluetooth, VPN & Viền Chất Lỏng"
                         )
                         perks.forEach { perk ->
@@ -355,9 +386,36 @@ fun PaywallDialog(
                             }
                         )
 
-                        Spacer(modifier = Modifier.height(12.dp))
+                        Spacer(modifier = Modifier.height(10.dp))
 
-                        // Nhập License Key (dành cho key tác giả cấp thủ công)
+                        // Nút Khôi phục 1-chạm (khi gỡ cài lại app lúc đầu chưa bật mạng)
+                        if (!licenseState.isProActive) {
+                            LiquidActionPill(
+                                text = if (isLoading) "Đang kiểm tra bản quyền..." else "Khôi phục gói đã mua trên máy này",
+                                icon = Icons.Default.Restore,
+                                active = false,
+                                accentColor = OceanGlowCyan,
+                                modifier = Modifier.fillMaxWidth(),
+                                onClick = {
+                                    if (isLoading) return@LiquidActionPill
+                                    errorMsg = null
+                                    isLoading = true
+                                    scope.launch {
+                                        val res = LicenseManager.restoreLicenseNow(context)
+                                        isLoading = false
+                                        res.onSuccess { st ->
+                                            activatedState = st
+                                            step = PaywallStep.SUCCESS
+                                        }.onFailure { err ->
+                                            errorMsg = err.message ?: "Không thể kết nối máy chủ"
+                                        }
+                                    }
+                                }
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                        }
+
+                        // Nhập License Key (dành cho key tác giả cấp thủ công hoặc khi đổi máy)
                         Text(
                             text = if (showKeyInput) "Ẩn ô nhập License Key" else "Đã có mã kích hoạt (Key)? Nhấn để nhập ›",
                             color = OceanGlowCyan,

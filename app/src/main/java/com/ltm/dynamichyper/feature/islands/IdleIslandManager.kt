@@ -193,10 +193,11 @@ class IdleIslandManager(
                         val net = HardwareTelemetryProvider.readNetworkSpeed(context, measurePing = false)
                         val down = HardwareTelemetryProvider.formatSpeedCompact(net.rxBytesPerSec)
                         val up = HardwareTelemetryProvider.formatSpeedCompact(net.txBytesPerSec)
+                        val pillNet = if (net.rxBytesPerSec < 1024L && net.txBytesPerSec < 1024L) "0K/s" else down
                         Quad(
                             "${net.networkType} • ↓$down • ↑$up",
                             "Chạm để xem tốc độ mạng & Ping trực tiếp",
-                            down,
+                            pillNet,
                             "#38BDF8"
                         )
                     }

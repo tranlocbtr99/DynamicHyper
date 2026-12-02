@@ -11,7 +11,7 @@ import rikka.shizuku.SystemServiceHelper
 /**
  * Móc nối trực tiếp vào Binder hệ thống (IConnectivityManager / INetworkManagementService /
  * INetworkPolicyManager / IActivityManager) thông qua ShizukuBinderWrapper để:
- * 1. Khóa tường lửa đa chuỗi (`OEM_DENY_CHAIN = 9`, `FIREWALL_CHAIN_STANDBY = 3`)
+ * 1. Khóa tường lửa riêng trên `OEM_DENY_CHAIN = 9` (KHÔNG động vào `FIREWALL_CHAIN_STANDBY = 3` của hệ thống để tránh ảnh hưởng mạng nền app khác)
  * 2. Ghi chính sách cấm mạng nền bền vững xuống `/data/system/netpolicy.xml` qua `INetworkPolicyManager`
  * 3. Buộc dừng (`forceStopPackage`) tiến trình `com.xiaomi.xmsf` để đóng mọi kết nối TCP đang mở,
  *    đảm bảo Đảo Động vẫn hoạt động 24/7 ngay cả khi người dùng tắt hoàn toàn Tùy chọn nhà phát triển.
@@ -19,7 +19,7 @@ import rikka.shizuku.SystemServiceHelper
 object ShizukuHook {
     private const val TAG = "DynamicHyper:ShizukuHook"
     private const val OEM_DENY_CHAIN = 9
-    private const val STANDBY_DENY_CHAIN = 3
+    private const val LEGACY_STANDBY_CHAIN = 3
     private const val POLICY_NONE = 0
     private const val POLICY_REJECT_METERED_BACKGROUND = 1
 
@@ -46,16 +46,17 @@ object ShizukuHook {
 
     fun setPackageNetworkingEnabled(uid: Int, enabled: Boolean): Boolean {
         val rule = if (enabled) 0 else 2
-        val chains = listOf(OEM_DENY_CHAIN, STANDBY_DENY_CHAIN)
+        // Chỉ sử dụng OEM_DENY_CHAIN (9) khi khóa; khi mở lại (enabled=true) dọn cả LEGACY_STANDBY_CHAIN (3) cho máy từng dùng bản cũ
+        val chains = if (enabled) listOf(OEM_DENY_CHAIN, LEGACY_STANDBY_CHAIN) else listOf(OEM_DENY_CHAIN)
         var anySuccess = false
         val failures = mutableListOf<String>()
 
-        // 1. Khóa qua IConnectivityManager trên cả Chain 9 (OEM_DENY) và Chain 3 (STANDBY)
+        // 1. Khóa/mở qua IConnectivityManager trên OEM_DENY_CHAIN (9)
         try {
             val cm = getHookedConnectivityManager()
             for (chain in chains) {
                 try {
-                    if (!enabled) {
+                    if (!enabled && chain == OEM_DENY_CHAIN) {
                         cm.javaClass.getMethod("setFirewallChainEnabled", Int::class.javaPrimitiveType, Boolean::class.javaPrimitiveType)
                             .invoke(cm, chain, true)
                     }
@@ -69,12 +70,12 @@ object ShizukuHook {
             failures += "IConnectivityManager: ${t.message}"
         }
 
-        // 2. Khóa qua INetworkManagementService trên cả Chain 9 và Chain 3
+        // 2. Khóa/mở qua INetworkManagementService trên OEM_DENY_CHAIN (9)
         try {
             val nm = getHookedNetworkManagementService()
             for (chain in chains) {
                 try {
-                    if (!enabled) {
+                    if (!enabled && chain == OEM_DENY_CHAIN) {
                         nm.javaClass.getMethod("setFirewallChainEnabled", Int::class.javaPrimitiveType, Boolean::class.javaPrimitiveType)
                             .invoke(nm, chain, true)
                     }

@@ -292,10 +292,19 @@ class DynamicNotificationService : NotificationListenerService() {
                     }
                 }
                 else -> {
-                    val isUserDismissed = (reason == REASON_CANCEL || reason == REASON_CANCEL_ALL)
-                    if (isUserDismissed) {
-                        Log.i(TAG, "Người dùng gạt xóa thẻ Đảo (id=${sbn.id}, reason=$reason) -> Xóa luôn thông báo gốc")
+                    val isUserAction = (reason == REASON_CANCEL || reason == REASON_CANCEL_ALL || reason == REASON_CLICK)
+                    val isAppSelfCancel = (reason == REASON_APP_CANCEL || reason == REASON_APP_CANCEL_ALL)
+                    if (isUserAction) {
+                        Log.i(TAG, "Người dùng chạm/gạt xóa thẻ Đảo (id=${sbn.id}, reason=$reason) -> Xóa thông báo gốc & ghi mốc đã đọc")
                         dismissIslandAndCancelOriginals(sbnKey = null, islandId = sbn.id, cancelOwnIsland = false)
+                    } else if (isAppSelfCancel) {
+                        // Chính app tự thu gọn Focus Island sau 5.5s -> chỉ dọn blocker, GIỮ NGUYÊN messageHistoryByIslandId
+                        val matchingKeys = activeDynamicIslands.entries.filter { it.value == sbn.id }.map { it.key }
+                        for (k in matchingKeys) {
+                            expandingNotificationKeys.remove(k)
+                            activeDismissJobs.remove(k)?.cancel()
+                        }
+                        idleIslandManager.onEventCountChanged(expandingNotificationKeys.size)
                     } else {
                         val matchingKeys = activeDynamicIslands.entries.filter { it.value == sbn.id }.map { it.key }
                         if (matchingKeys.isNotEmpty()) {
@@ -306,7 +315,6 @@ class DynamicNotificationService : NotificationListenerService() {
                                 lastNotificationContent.remove(k)
                                 intentionallyRemovedKeys.remove(k)
                             }
-                            messageHistoryByIslandId.remove(sbn.id)
                             idleIslandManager.onEventCountChanged(expandingNotificationKeys.size)
                         }
                     }

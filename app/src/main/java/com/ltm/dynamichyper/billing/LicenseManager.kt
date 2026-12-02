@@ -154,6 +154,8 @@ object LicenseManager {
             val freeState = LicenseState()
             _state.value = freeState
             if (prevActive) notifySystemComponents(appCtx)
+            // Khi mới cài lại app (token cục bộ rỗng) -> tự động kiểm tra khôi phục PRO theo deviceHash ngay lập tức
+            refreshSilently(appCtx, force = true)
             return freeState
         }
 
@@ -215,6 +217,25 @@ object LicenseManager {
             return Result.failure(IllegalStateException(resp.error ?: "Mã kích hoạt không hợp lệ"))
         }
         return applySignedToken(context, token)
+    }
+
+    /**
+     * Khôi phục gói PRO đã mua trên thiết bị này theo `deviceHash` (bỏ qua cooldown 12h),
+     * hữu ích khi người dùng gỡ app cài lại lúc chưa có mạng rồi sau đó mới kết nối Wi-Fi/4G.
+     */
+    suspend fun restoreLicenseNow(context: Context): Result<LicenseState> {
+        val appCtx = context.applicationContext
+        appContextRef = appCtx
+        val deviceHash = DeviceIdentity.getDeviceHash(appCtx)
+        val resp = BillingApiClient.refreshLicense(deviceHash).getOrElse { return Result.failure(it) }
+        lastRefreshMs = System.currentTimeMillis()
+        val token = resp.signedToken
+        if (!token.isNullOrBlank()) {
+            return applySignedToken(appCtx, token)
+        }
+        return Result.failure(
+            IllegalStateException("Thiết bị này chưa có gói PRO đang hoạt động. Nếu bạn vừa đổi máy, hãy nhập Mã License Key.")
+        )
     }
 
     fun refreshSilently(context: Context, force: Boolean = false) {

@@ -359,7 +359,7 @@ object HardwareTelemetryProvider {
             val wm = context.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
             @Suppress("DEPRECATION")
             val rate = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                try { context.display?.refreshRate } catch (_: Throwable) { null }
+                try { context.display.refreshRate } catch (_: Throwable) { null }
                     ?: wm?.defaultDisplay?.refreshRate
             } else {
                 wm?.defaultDisplay?.refreshRate
@@ -385,7 +385,7 @@ object HardwareTelemetryProvider {
         val cal = Calendar.getInstance()
         val mainFmt = SimpleDateFormat("HH:mm", Locale.getDefault())
         val secFmt = SimpleDateFormat("ss", Locale.getDefault())
-        val dateFmt = SimpleDateFormat("EEE, dd/MM", Locale("vi", "VN"))
+        val dateFmt = SimpleDateFormat("EEE, dd/MM", Locale.forLanguageTag("vi-VN"))
         val nowDate = cal.time
         val minsToday = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
         val progress = (minsToday / 1440f).coerceIn(0f, 1f)
