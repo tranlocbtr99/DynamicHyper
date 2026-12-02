@@ -557,14 +557,20 @@ class DynamicNotificationService : NotificationListenerService() {
         mediaIslandManager.pauseTemporarilyForNotification(6000L)
         idleIslandManager.onEventCountChanged(expandingNotificationKeys.size)
 
-        // Lưu & gộp lịch sử tối đa 5 tin nhắn MỚI CHƯA ĐỌC (lọc bỏ tin cũ trước mốc đã đọc lastClearedAt)
+        // Lưu & gộp lịch sử tối đa 5 tin nhắn MỚI CHƯA ĐỌC (lọc bỏ tin cũ trước mốc đã đọc lastClearedAt).
+        // Với MessagingStyle (Messenger, WhatsApp, Telegram...), EXTRA_MESSAGES là nguồn chuẩn các tin chưa đọc hiện tại
+        // nên thay mới history để không dính tin cũ khi người dùng đã mở app đọc trực tiếp.
         val inboxLines: List<String> = if (!isMedia && !isAlarm && progressPercent == null && text.isNotBlank()) {
             val minTs = lastClearedAtByIslandId[dynamicIslandId] ?: 0L
-            val extractedBatch = extractRecentNotificationMessages(extras, text, minTimestampMs = minTs)
+            val (extractedBatch, fromMessagingStyle) = extractRecentNotificationMessages(extras, text, minTimestampMs = minTs)
             val history = messageHistoryByIslandId.computeIfAbsent(dynamicIslandId) { java.util.ArrayDeque() }
             messageHistoryUpdatedAt[dynamicIslandId] = now
             synchronized(history) {
-                mergeRecentMessages(history, extractedBatch, maxCount = 5)
+                if (fromMessagingStyle) {
+                    replaceRecentMessages(history, extractedBatch, maxCount = 5)
+                } else {
+                    mergeRecentMessages(history, extractedBatch, maxCount = 5)
+                }
             }
         } else {
             emptyList()
@@ -873,16 +879,17 @@ class DynamicNotificationService : NotificationListenerService() {
     }
 
     /**
-     * Nhận diện thông báo đang được gắn trực tiếp với cửa sổ Bong bóng chat (Android 11+ Bubble / Messenger Chat Head):
-     * - Cờ `Notification.FLAG_BUBBLE` (0x1000)
-     * - Có `bubbleMetadata != null`
-     * - Hoặc thông báo của `com.facebook.orca` có `id in 20000..20999` (ví dụ `20001`, `20043`)
+     * Nhận diện thông báo đang THỰC SỰ gắn với cửa sổ Bong bóng chat đang mở (Android 11+ Bubble):
+     * - Cờ `Notification.FLAG_BUBBLE` (0x1000) đang bật
+     * - Hoặc `bubbleMetadata` đánh dấu đang mở rộng / tự ẩn thông báo trong khay (`isNotificationSuppressed` / `autoExpandBubble`).
+     * Lưu ý: KHÔNG coi `bubbleMetadata != null` đơn thuần là bong bóng đang mở vì Messenger luôn đính kèm
+     * `bubbleMetadata` vào mọi tin nhắn thường ngay cả khi không mở bong bóng.
      */
     private fun isBubbleAttachedNotification(sbn: StatusBarNotification): Boolean {
         val notif = sbn.notification ?: return false
         if ((notif.flags and Notification.FLAG_BUBBLE) != 0) return true
-        if (notif.bubbleMetadata != null) return true
-        if (sbn.packageName == "com.facebook.orca" && sbn.id in 20000..20999) return true
+        val bm = try { notif.bubbleMetadata } catch (_: Throwable) { null }
+        if (bm != null && (bm.isNotificationSuppressed || bm.autoExpandBubble)) return true
         return false
     }
 
@@ -890,7 +897,7 @@ class DynamicNotificationService : NotificationListenerService() {
         extras: android.os.Bundle,
         fallbackText: String,
         minTimestampMs: Long = 0L
-    ): List<String> {
+    ): Pair<List<String>, Boolean> {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
             val msgs = extras.getParcelableArray(Notification.EXTRA_MESSAGES)
             if (!msgs.isNullOrEmpty()) {
@@ -916,7 +923,7 @@ class DynamicNotificationService : NotificationListenerService() {
                     parsed.add(formatted to msgTime)
                 }
                 val unread = filterUnreadMessages(parsed, minTimestampMs, maxCount = 5)
-                if (unread.isNotEmpty()) return unread
+                if (unread.isNotEmpty()) return unread to true
             }
         }
         val lines = extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)
@@ -928,9 +935,9 @@ class DynamicNotificationService : NotificationListenerService() {
                     result.add(s)
                 }
             }
-            if (result.isNotEmpty()) return result
+            if (result.isNotEmpty()) return result to false
         }
-        return if (fallbackText.isNotBlank()) listOf(fallbackText) else emptyList()
+        return (if (fallbackText.isNotBlank()) listOf(fallbackText) else emptyList()) to false
     }
 
     private fun extractBestNotificationText(extras: android.os.Bundle): String {
@@ -1049,6 +1056,24 @@ class DynamicNotificationService : NotificationListenerService() {
             } else {
                 listOf(items.last().first)
             }
+        }
+
+        /**
+         * Thay mới danh sách tin nhắn chưa đọc từ nguồn chuẩn `MessagingStyle` (`EXTRA_MESSAGES`),
+         * đảm bảo khi người dùng mở Messenger/WhatsApp đọc trực tiếp trong app thì tin mới không bị dính tin cũ.
+         */
+        internal fun replaceRecentMessages(
+            history: java.util.ArrayDeque<String>,
+            incoming: List<String>,
+            maxCount: Int = 5
+        ): List<String> {
+            val cleaned = incoming.map { it.trim() }.filter { it.isNotBlank() }.takeLast(maxCount)
+            if (cleaned.isEmpty()) return history.toList()
+            history.clear()
+            for (line in cleaned) {
+                history.addLast(line)
+            }
+            return history.toList()
         }
 
         /**

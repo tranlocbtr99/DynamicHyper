@@ -19,7 +19,8 @@ import kotlinx.coroutines.flow.first
  */
 object NotificationFixEngine {
     private const val TAG = "DynamicHyper:NotifFix"
-    private const val GMS_PACKAGE = "com.google.android.gms"
+    internal const val GMS_PACKAGE = "com.google.android.gms"
+    internal const val GSF_PACKAGE = "com.google.android.gsf"
     private const val XMSF_PACKAGE = "com.xiaomi.xmsf"
     private const val MILLET_SETTING_KEY = "MILLET_NO_RESTRICT_APP"
     private const val LOCKED_APPS_SETTING_KEY = "locked_apps"
@@ -208,7 +209,8 @@ object NotificationFixEngine {
     )
 
     /**
-     * Bật Core GMS Fix: tách riêng `dumpsys greezer` (timeout 3s) khỏi các lệnh chuẩn để không bao giờ bị treo.
+     * Bật Core GMS Fix: chuẩn tương đương Turbo Toolkit cho cả GMS, GSF (Google Services Framework)
+     * và chính DynamicHyper (Doze whitelist, standby-bucket active, AppOps 10008/chạy nền, NetPolicy, Greezer, Millet).
      */
     fun applyCoreGmsFixDetailed(context: Context): FixResult {
         val st = ShizukuEngine.getShizukuStatus()
@@ -216,46 +218,91 @@ object NotificationFixEngine {
             return FixResult(false, st, if (st == ShizukuEngine.ShizukuStatus.NO_PERMISSION) "Chưa cấp quyền Shizuku cho Dynamic Hyper" else "Shizuku chưa chạy")
         }
         val selfPkg = context.packageName
-        // 1. Lệnh chuẩn Android (rất nhanh, luôn hỗ trợ)
-        val coreCmd = "dumpsys deviceidle whitelist +$GMS_PACKAGE >/dev/null 2>&1; " +
-            "am set-standby-bucket $GMS_PACKAGE active >/dev/null 2>&1; " +
-            "dumpsys deviceidle whitelist +$selfPkg >/dev/null 2>&1; " +
-            "echo OK"
-        val (coreCode, coreOut) = ShizukuEngine.execCommand(coreCmd, timeoutSeconds = 5L)
+        val corePackages = buildList {
+            add(GMS_PACKAGE)
+            if (isPackageInstalled(context, GSF_PACKAGE)) add(GSF_PACKAGE)
+            add(selfPkg)
+        }
+
+        // 1. Lệnh chuẩn Android + AppOps 10008 (Tự khởi chạy) + NetPolicy cho toàn bộ gói lõi
+        val coreCmd = buildString {
+            for (pkg in corePackages) {
+                val uid = resolveUid(context, pkg)
+                append("dumpsys deviceidle whitelist +$pkg >/dev/null 2>&1; ")
+                append("am set-standby-bucket $pkg active >/dev/null 2>&1; ")
+                append("cmd appops set $pkg RUN_IN_BACKGROUND allow >/dev/null 2>&1; ")
+                append("cmd appops set $pkg RUN_ANY_IN_BACKGROUND allow >/dev/null 2>&1; ")
+                append("cmd appops set $pkg WAKE_LOCK allow >/dev/null 2>&1; ")
+                append("cmd appops set $pkg START_FOREGROUND allow >/dev/null 2>&1; ")
+                append("cmd appops set $pkg 10008 allow >/dev/null 2>&1; ")
+                if (uid > 0) {
+                    append("cmd netpolicy add restrict-background-whitelist $uid >/dev/null 2>&1; ")
+                }
+            }
+            append("echo OK")
+        }
+        val (coreCode, coreOut) = ShizukuEngine.execCommand(coreCmd, timeoutSeconds = 6L)
 
         // 2. Lệnh HyperOS Greezer (chạy riêng với timeout 3s để không bao giờ làm hỏng lệnh chuẩn)
-        ShizukuEngine.execCommand(
-            "dumpsys greezer IM GMS disable >/dev/null 2>&1; " +
-                "dumpsys greezer LM add $GMS_PACKAGE >/dev/null 2>&1; " +
-                "dumpsys greezer LM add $selfPkg >/dev/null 2>&1; echo OK",
-            timeoutSeconds = 3L
-        )
+        val greezerCmd = buildString {
+            append("dumpsys greezer IM GMS disable >/dev/null 2>&1; ")
+            for (pkg in corePackages) {
+                append("dumpsys greezer LM add $pkg >/dev/null 2>&1; ")
+            }
+            append("echo OK")
+        }
+        ShizukuEngine.execCommand(greezerCmd, timeoutSeconds = 3L)
 
-        // 3. Cập nhật MILLET_NO_RESTRICT_APP
-        val milletOk = addToMilletNoRestrict(listOf(GMS_PACKAGE, selfPkg))
+        // 3. Cập nhật MILLET_NO_RESTRICT_APP, locked_apps, com.miui.game.allowlist
+        val milletOk = addToMilletNoRestrict(corePackages)
         val ok = coreCode == 0 || milletOk
-        AppLogger.i(TAG, "applyCoreGmsFixDetailed: ok=$ok (core=$coreCode, millet=$milletOk, out=${coreOut.take(80)})")
+        AppLogger.i(TAG, "applyCoreGmsFixDetailed(pkgs=$corePackages): ok=$ok (core=$coreCode, millet=$milletOk, out=${coreOut.take(80)})")
         return FixResult(ok, st, if (ok) "OK" else coreOut.ifBlank { "Lỗi thực thi shell (code=$coreCode)" })
     }
 
     /**
-     * Tắt / Hoàn tác Core GMS Fix về mặc định của hệ thống.
+     * Tắt / Hoàn tác Core GMS Fix về mặc định của hệ thống (bao gồm cả GMS và GSF).
      */
     fun revertCoreGmsFixDetailed(context: Context): FixResult {
         val st = ShizukuEngine.getShizukuStatus()
         if (st != ShizukuEngine.ShizukuStatus.READY) {
             return FixResult(false, st, if (st == ShizukuEngine.ShizukuStatus.NO_PERMISSION) "Chưa cấp quyền Shizuku cho Dynamic Hyper" else "Shizuku chưa chạy")
         }
-        val (coreCode, coreOut) = ShizukuEngine.execCommand(
-            "dumpsys deviceidle whitelist -$GMS_PACKAGE >/dev/null 2>&1; " +
-                "am set-standby-bucket $GMS_PACKAGE working_set >/dev/null 2>&1; echo OK",
-            timeoutSeconds = 5L
-        )
+        val revertTargets = buildList {
+            add(GMS_PACKAGE)
+            if (isPackageInstalled(context, GSF_PACKAGE)) add(GSF_PACKAGE)
+        }
+        val revertCmd = buildString {
+            for (pkg in revertTargets) {
+                val uid = resolveUid(context, pkg)
+                append("dumpsys deviceidle whitelist -$pkg >/dev/null 2>&1; ")
+                append("am set-standby-bucket $pkg working_set >/dev/null 2>&1; ")
+                append("cmd appops set $pkg RUN_IN_BACKGROUND default >/dev/null 2>&1; ")
+                append("cmd appops set $pkg RUN_ANY_IN_BACKGROUND default >/dev/null 2>&1; ")
+                append("cmd appops set $pkg WAKE_LOCK default >/dev/null 2>&1; ")
+                append("cmd appops set $pkg START_FOREGROUND default >/dev/null 2>&1; ")
+                append("cmd appops set $pkg 10008 default >/dev/null 2>&1; ")
+                if (uid > 0) {
+                    append("cmd netpolicy remove restrict-background-whitelist $uid >/dev/null 2>&1; ")
+                }
+            }
+            append("echo OK")
+        }
+        val (coreCode, coreOut) = ShizukuEngine.execCommand(revertCmd, timeoutSeconds = 6L)
         ShizukuEngine.execCommand("dumpsys greezer IM GMS enable >/dev/null 2>&1; echo OK", timeoutSeconds = 3L)
-        val milletOk = removeFromMilletNoRestrict(listOf(GMS_PACKAGE))
+        val milletOk = removeFromMilletNoRestrict(revertTargets)
         val ok = coreCode == 0 || milletOk
-        AppLogger.i(TAG, "revertCoreGmsFixDetailed: ok=$ok (core=$coreCode, millet=$milletOk)")
+        AppLogger.i(TAG, "revertCoreGmsFixDetailed(pkgs=$revertTargets): ok=$ok (core=$coreCode, millet=$milletOk)")
         return FixResult(ok, st, if (ok) "OK" else coreOut.ifBlank { "Lỗi thực thi shell (code=$coreCode)" })
+    }
+
+    private fun isPackageInstalled(context: Context, packageName: String): Boolean {
+        return try {
+            context.packageManager.getPackageInfo(packageName, 0)
+            true
+        } catch (_: Throwable) {
+            false
+        }
     }
 
     /**
@@ -285,7 +332,6 @@ object NotificationFixEngine {
         append("cmd appops set $packageName WAKE_LOCK allow >/dev/null 2>&1; ")
         append("cmd appops set $packageName START_FOREGROUND allow >/dev/null 2>&1; ")
         append("cmd appops set $packageName 10008 allow >/dev/null 2>&1; ")
-        append("content update --uri content://com.miui.powerkeeper.configure/userTable --bind bgControl:s:noRestrict --where \"pkgName='$packageName'\" >/dev/null 2>&1; ")
         if (uid > 0) {
             append("cmd netpolicy add restrict-background-whitelist $uid >/dev/null 2>&1; ")
         }
@@ -301,7 +347,6 @@ object NotificationFixEngine {
         append("cmd appops set $packageName WAKE_LOCK default >/dev/null 2>&1; ")
         append("cmd appops set $packageName START_FOREGROUND default >/dev/null 2>&1; ")
         append("cmd appops set $packageName 10008 default >/dev/null 2>&1; ")
-        append("content update --uri content://com.miui.powerkeeper.configure/userTable --bind bgControl:s:miuiAuto --where \"pkgName='$packageName'\" >/dev/null 2>&1; ")
         if (uid > 0) {
             append("cmd netpolicy remove restrict-background-whitelist $uid >/dev/null 2>&1; ")
         }
@@ -355,7 +400,10 @@ object NotificationFixEngine {
         }
         val toAddMillet = buildList {
             add(context.packageName)
-            if (includeCoreGms) add(GMS_PACKAGE)
+            if (includeCoreGms) {
+                add(GMS_PACKAGE)
+                if (isPackageInstalled(context, GSF_PACKAGE)) add(GSF_PACKAGE)
+            }
             addAll(safePkgs)
         }
         addToMilletNoRestrict(toAddMillet)
@@ -377,7 +425,10 @@ object NotificationFixEngine {
         val coreOk = if (revertCoreGms) revertCoreGmsFix(context) else true
         val toRemove = buildList {
             addAll(safePkgs)
-            if (revertCoreGms) add(GMS_PACKAGE)
+            if (revertCoreGms) {
+                add(GMS_PACKAGE)
+                add(GSF_PACKAGE)
+            }
         }
         removeFromMilletNoRestrict(toRemove)
         return BatchFixResult(okCount, safePkgs.size, coreGmsOk = coreOk, shizukuAvailable = true)

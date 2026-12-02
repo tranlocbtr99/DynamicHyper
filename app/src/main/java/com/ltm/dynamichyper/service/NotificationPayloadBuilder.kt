@@ -52,7 +52,11 @@ object NotificationPayloadBuilder {
             .filter { it.isNotBlank() }
             .takeLast(5)
         val expandedContent = if (cleanedHistory.size > 1) {
-            cleanedHistory.joinToString("\n")
+            cleanedHistory.joinToString("\n") { line ->
+                val compact = line.trim().replace("\n", " ").replace(Regex("\\s+"), " ")
+                val shortLine = if (compact.length > 60) compact.take(59).trimEnd() + "…" else compact
+                "• $shortLine"
+            }
         } else {
             cleanText
         }
@@ -315,8 +319,9 @@ object NotificationPayloadBuilder {
             .filter { it.isNotBlank() }
             .takeLast(5)
         if (cleanedShadeLines.size > 1) {
-            val inbox = androidx.core.app.NotificationCompat.InboxStyle().setBigContentTitle(title)
-            cleanedShadeLines.forEach { inbox.addLine(it) }
+            val inbox = androidx.core.app.NotificationCompat.InboxStyle()
+                .setBigContentTitle("$title (${cleanedShadeLines.size} tin mới)")
+            cleanedShadeLines.forEach { inbox.addLine("• $it") }
             inbox.setSummaryText(appLabel)
             builder.setStyle(inbox)
         } else if (cleanText.length > 48) {

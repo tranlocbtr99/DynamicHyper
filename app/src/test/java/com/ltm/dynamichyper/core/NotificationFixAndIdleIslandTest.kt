@@ -93,4 +93,31 @@ class NotificationFixAndIdleIslandTest {
             DynamicNotificationService.filterUnreadMessages(batch, minTimestampMs = 3000L)
         )
     }
+
+    @Test
+    fun replaceRecentMessages_dropsStaleHistoryWhenMessagingStyleResetsAfterReadInApp() {
+        val deque = java.util.ArrayDeque<String>()
+        DynamicNotificationService.replaceRecentMessages(deque, listOf("tn1", "tn2", "tn3"))
+        assertEquals(listOf("tn1", "tn2", "tn3"), deque.toList())
+        // Người dùng mở Messenger đọc tn1..tn3, sau đó nhận tn4 mới -> EXTRA_MESSAGES chỉ có [tn4]
+        val afterRead = DynamicNotificationService.replaceRecentMessages(deque, listOf("tn4"))
+        assertEquals(listOf("tn4"), afterRead)
+        // Khi có thêm tn5, Messenger gửi [tn4, tn5]
+        val withSecond = DynamicNotificationService.replaceRecentMessages(deque, listOf("tn4", "tn5"))
+        assertEquals(listOf("tn4", "tn5"), withSecond)
+    }
+
+    @Test
+    fun milletMergeAndRevert_handlesGmsAndGsfWhileExcludingXmsf() {
+        val merged = NotificationFixEngine.mergeMilletList(
+            existingRaw = "com.existing.app",
+            toAdd = listOf(NotificationFixEngine.GMS_PACKAGE, NotificationFixEngine.GSF_PACKAGE, "com.xiaomi.xmsf")
+        )
+        assertEquals("com.existing.app,com.google.android.gms,com.google.android.gsf", merged)
+        val reverted = NotificationFixEngine.removeFromMilletList(
+            existingRaw = merged,
+            toRemove = listOf(NotificationFixEngine.GMS_PACKAGE, NotificationFixEngine.GSF_PACKAGE)
+        )
+        assertEquals("com.existing.app", reverted)
+    }
 }

@@ -234,8 +234,9 @@ object FocusProtocolHelper {
             builder.setSubText(subText)
         }
         if (inboxLines.size > 1) {
-            val inbox = NotificationCompat.InboxStyle().setBigContentTitle(title)
-            inboxLines.forEach { inbox.addLine(it) }
+            val inbox = NotificationCompat.InboxStyle()
+                .setBigContentTitle("$title (${inboxLines.size} tin mới)")
+            inboxLines.forEach { inbox.addLine("• $it") }
             if (!subText.isNullOrBlank()) inbox.setSummaryText(subText)
             builder.setStyle(inbox)
         } else if (content.length > 48) {
