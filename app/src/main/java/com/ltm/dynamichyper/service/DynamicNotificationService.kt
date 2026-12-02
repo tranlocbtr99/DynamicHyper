@@ -43,9 +43,12 @@ class DynamicNotificationService : NotificationListenerService() {
     private lateinit var mediaIslandManager: MediaIslandManager
 
     private val activeDynamicIslands = ConcurrentHashMap<String, Int>()
+    private val keyToIslandId = ConcurrentHashMap<String, Int>()
+    private val islandIdToSenderKey = ConcurrentHashMap<Int, String>()
     private val expandingNotificationKeys = ConcurrentHashMap.newKeySet<String>()
     private val messageHistoryByIslandId = ConcurrentHashMap<Int, java.util.ArrayDeque<String>>()
     private val messageHistoryUpdatedAt = ConcurrentHashMap<Int, Long>()
+    private val lastClearedAtByIslandId = ConcurrentHashMap<Int, Long>()
     private val activeDismissJobs = ConcurrentHashMap<String, Job>()
     private val pendingOriginalCancelJobs = ConcurrentHashMap<String, Job>()
     private val lastNotificationContent = ConcurrentHashMap<String, String>()
@@ -348,15 +351,24 @@ class DynamicNotificationService : NotificationListenerService() {
             return
         }
 
-        val dynamicIslandId = activeDynamicIslands.remove(sbn.key)
+        val activeId = activeDynamicIslands.remove(sbn.key)
+        val trackedId = keyToIslandId.remove(sbn.key)
+        val dynamicIslandId = activeId ?: trackedId
         expandingNotificationKeys.remove(sbn.key)
         lastNotificationContent.remove(sbn.key)
         if (dynamicIslandId != null) {
             activeDismissJobs.remove(sbn.key)?.cancel()
-            // Chỉ hủy thông báo Đảo nếu không còn key nào khác đang dùng chung dynamicIslandId này
+            // Khi app gốc (VD: Messenger/Zalo) xóa thông báo do người dùng ĐÃ ĐỌC tin:
+            // xóa sạch lịch sử cũ và ghi mốc lastClearedAt để tin mới sau này chỉ hiện tin CHƯA ĐỌC.
             val stillReferenced = activeDynamicIslands.values.any { it == dynamicIslandId }
             if (!stillReferenced) {
                 messageHistoryByIslandId.remove(dynamicIslandId)
+                messageHistoryUpdatedAt.remove(dynamicIslandId)
+                lastClearedAtByIslandId[dynamicIslandId] = System.currentTimeMillis()
+                islandIdToSenderKey.remove(dynamicIslandId)?.let { sk ->
+                    lastContentPerSender.remove(sk)
+                    lastSenderTimestamp.remove(sk)
+                }
                 IslandProbe.cancelTrack(dynamicIslandId)
                 ShizukuEngine.clearPostedActiveId(dynamicIslandId)
                 try {
@@ -538,14 +550,17 @@ class DynamicNotificationService : NotificationListenerService() {
         // Gom chung ID theo gói ứng dụng + tên hội thoại đã chuẩn hóa (không bị tách ID khi có "(2 tin nhắn)")
         val dynamicIslandId = computeSafeIslandId("${sbn.packageName}|${normalizedTitle.ifBlank { sbn.key }}")
         activeDynamicIslands[sbn.key] = dynamicIslandId
+        keyToIslandId[sbn.key] = dynamicIslandId
+        islandIdToSenderKey[dynamicIslandId] = senderKey
         expandingNotificationKeys.add(sbn.key)
         activeDismissJobs.remove(sbn.key)?.cancel()
         mediaIslandManager.pauseTemporarilyForNotification(6000L)
         idleIslandManager.onEventCountChanged(expandingNotificationKeys.size)
 
-        // Lưu & gộp lịch sử tối đa 5 tin nhắn gần nhất theo dynamicIslandId cho TẤT CẢ ứng dụng (Messenger, Zalo, Telegram, WhatsApp, SMS...)
+        // Lưu & gộp lịch sử tối đa 5 tin nhắn MỚI CHƯA ĐỌC (lọc bỏ tin cũ trước mốc đã đọc lastClearedAt)
         val inboxLines: List<String> = if (!isMedia && !isAlarm && progressPercent == null && text.isNotBlank()) {
-            val extractedBatch = extractRecentNotificationMessages(extras, text)
+            val minTs = lastClearedAtByIslandId[dynamicIslandId] ?: 0L
+            val extractedBatch = extractRecentNotificationMessages(extras, text, minTimestampMs = minTs)
             val history = messageHistoryByIslandId.computeIfAbsent(dynamicIslandId) { java.util.ArrayDeque() }
             messageHistoryUpdatedAt[dynamicIslandId] = now
             synchronized(history) {
@@ -728,6 +743,12 @@ class DynamicNotificationService : NotificationListenerService() {
 
         if (islandId != -1) {
             messageHistoryByIslandId.remove(islandId)
+            messageHistoryUpdatedAt.remove(islandId)
+            lastClearedAtByIslandId[islandId] = System.currentTimeMillis()
+            islandIdToSenderKey.remove(islandId)?.let { sk ->
+                lastContentPerSender.remove(sk)
+                lastSenderTimestamp.remove(sk)
+            }
             IslandProbe.cancelTrack(islandId)
             ShizukuEngine.clearPostedActiveId(islandId)
             if (cancelOwnIsland) {
@@ -865,15 +886,20 @@ class DynamicNotificationService : NotificationListenerService() {
         return false
     }
 
-    private fun extractRecentNotificationMessages(extras: android.os.Bundle, fallbackText: String): List<String> {
-        val result = ArrayList<String>(5)
+    private fun extractRecentNotificationMessages(
+        extras: android.os.Bundle,
+        fallbackText: String,
+        minTimestampMs: Long = 0L
+    ): List<String> {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
             val msgs = extras.getParcelableArray(Notification.EXTRA_MESSAGES)
             if (!msgs.isNullOrEmpty()) {
-                for (raw in msgs.takeLast(5)) {
+                val parsed = ArrayList<Pair<String, Long>>(msgs.size)
+                for (raw in msgs) {
                     val b = raw as? android.os.Bundle ?: continue
                     val msgText = b.getCharSequence("text")?.toString()?.trim()
                     if (msgText.isNullOrBlank()) continue
+                    val msgTime = b.getLong("time", 0L)
                     val personName = try {
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                             @Suppress("DEPRECATION")
@@ -887,13 +913,15 @@ class DynamicNotificationService : NotificationListenerService() {
                     } else {
                         msgText
                     }
-                    result.add(formatted)
+                    parsed.add(formatted to msgTime)
                 }
-                if (result.isNotEmpty()) return result
+                val unread = filterUnreadMessages(parsed, minTimestampMs, maxCount = 5)
+                if (unread.isNotEmpty()) return unread
             }
         }
         val lines = extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)
         if (!lines.isNullOrEmpty()) {
+            val result = ArrayList<String>(5)
             for (line in lines.takeLast(5)) {
                 val s = line?.toString()?.trim()
                 if (!s.isNullOrBlank() && !s.contains("tin nhắn mới", ignoreCase = true)) {
@@ -902,8 +930,7 @@ class DynamicNotificationService : NotificationListenerService() {
             }
             if (result.isNotEmpty()) return result
         }
-        if (fallbackText.isNotBlank()) result.add(fallbackText)
-        return result
+        return if (fallbackText.isNotBlank()) listOf(fallbackText) else emptyList()
     }
 
     private fun extractBestNotificationText(extras: android.os.Bundle): String {
@@ -1003,6 +1030,25 @@ class DynamicNotificationService : NotificationListenerService() {
         internal fun normalizeConversationKey(rawTitle: String): String {
             val trimmed = rawTitle.trim().replace(Regex("\\s+"), " ")
             return UNREAD_COUNT_SUFFIX_REGEX.replace(trimmed, "").trim().ifBlank { trimmed }
+        }
+
+        /**
+         * Lọc danh sách tin nhắn từ MessagingStyle chỉ giữ các tin CHƯA ĐỌC (có timestamp > minTimestampMs).
+         * Nếu toàn bộ tin không có timestamp hợp lệ hoặc đã cũ hơn mốc lọc, chỉ trả về đúng 1 tin mới nhất.
+         */
+        internal fun filterUnreadMessages(
+            items: List<Pair<String, Long>>,
+            minTimestampMs: Long,
+            maxCount: Int = 5
+        ): List<String> {
+            if (items.isEmpty()) return emptyList()
+            if (minTimestampMs <= 0L) return items.takeLast(maxCount).map { it.first }
+            val filtered = items.filter { (_, ts) -> ts == 0L || ts > minTimestampMs }
+            return if (filtered.isNotEmpty()) {
+                filtered.takeLast(maxCount).map { it.first }
+            } else {
+                listOf(items.last().first)
+            }
         }
 
         /**

@@ -202,6 +202,8 @@ object LiquidExpandOverlayController {
         }
         lifecycleOwner?.destroy()
         lifecycleOwner = null
+        // Khôi phục ngay viên thuốc Đảo Chờ trên thanh trạng thái (HyperOS tự ẩn viên thuốc khi chạm mở thẻ)
+        IdleIslandManager.reassertStatic(force = true, delayMs = 120L)
     }
 
     private fun openMainApp(context: Context) {

@@ -50,8 +50,11 @@ class LicenseBillingTest {
         assertTrue(ok is LicenseCryptoVerifier.VerifyResult.Valid)
         assertEquals(PlanType.LIFETIME, (ok as LicenseCryptoVerifier.VerifyResult.Valid).planType)
 
-        // Tampered 1 char
-        val tampered = token.dropLast(1) + if (token.last() == 'A') 'B' else 'A'
+        // Tampered 1 real byte in the middle of the signature (avoid trailing base64url padding bits)
+        val dotIdx = token.indexOf('.')
+        val flipPos = dotIdx + 10
+        val flippedChar = if (token[flipPos] == 'A') 'B' else 'A'
+        val tampered = token.substring(0, flipPos) + flippedChar + token.substring(flipPos + 1)
         assertTrue(LicenseCryptoVerifier.verifyToken(tampered, dev, pubB64, nowMs = now) is LicenseCryptoVerifier.VerifyResult.Invalid)
 
         // Wrong device

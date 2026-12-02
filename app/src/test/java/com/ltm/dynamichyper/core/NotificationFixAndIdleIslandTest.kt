@@ -79,4 +79,18 @@ class NotificationFixAndIdleIslandTest {
         val reverted = NotificationFixEngine.removeFromGameAllowlist(merged, listOf("com.zing.zalo"))
         assertEquals("com.google.android.gms_com.facebook.orca", reverted)
     }
+
+    @Test
+    fun filterUnreadMessages_excludesAlreadyReadMessagesBeforeClearedTimestamp() {
+        val batch = listOf(
+            "Tin cũ đã đọc 1" to 1000L,
+            "Tin cũ đã đọc 2" to 2000L,
+            "Tin mới chưa đọc 1" to 5000L,
+            "Tin mới chưa đọc 2" to 6000L
+        )
+        assertEquals(
+            listOf("Tin mới chưa đọc 1", "Tin mới chưa đọc 2"),
+            DynamicNotificationService.filterUnreadMessages(batch, minTimestampMs = 3000L)
+        )
+    }
 }
