@@ -199,8 +199,7 @@ object FocusProtocolHelper {
         subText: String? = null,
         inboxLines: List<String> = emptyList(),
         deleteIntent: android.app.PendingIntent? = null,
-        tickerOverride: String? = null,
-        customRemoteViews: android.widget.RemoteViews? = null
+        tickerOverride: String? = null
     ): Notification {
         // Luôn đảm bảo Channel được khởi tạo với IMPORTANCE_HIGH trước khi build
         setupChannel(context)
@@ -307,10 +306,6 @@ object FocusProtocolHelper {
         }
         notif.extras.putString("miui.focus.param", patchedJson)
         notif.extras.putString("miui.focus.ticker", tickerOverride ?: title)
-        if (customRemoteViews != null) {
-            notif.extras.putParcelable("miui.focus.rv", customRemoteViews)
-            notif.extras.putParcelable("miui.focus.rvNight", customRemoteViews)
-        }
         if (keepIslandOnLockscreen || isLocked) {
             notif.extras.putBoolean("miui.focus.rv.keep_on_keyguard", true)
             notif.extras.putBoolean("keep_on_keyguard", true)

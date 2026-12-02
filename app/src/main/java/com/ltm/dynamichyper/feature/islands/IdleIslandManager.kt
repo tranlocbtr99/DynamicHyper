@@ -219,28 +219,6 @@ class IdleIslandManager(
                     ShizukuEngine.clearPostedActiveId(IDLE_ISLAND_ID)
                 }
 
-                val customRv = if (isAnimatedStyle) {
-                    try {
-                        android.widget.RemoteViews(context.packageName, R.layout.layout_idle_liquid_card).apply {
-                            setImageViewBitmap(R.id.iv_idle_liquid_icon, bigWidgetBmp)
-                            setTextViewText(
-                                R.id.tv_idle_liquid_badge,
-                                when (style) {
-                                    "weather" -> "THỜI TIẾT TRỰC TIẾP • CHẠM XEM ĐỘNG ›"
-                                    "battery_temp" -> "NĂNG LƯỢNG PIN • CHẠM XEM ĐỘNG ›"
-                                    else -> "BỘ NHỚ RAM • CHẠM XEM ĐỘNG ›"
-                                }
-                            )
-                            setTextViewText(R.id.tv_idle_liquid_title, notifTitle)
-                            setTextViewText(R.id.tv_idle_liquid_subtitle, notifContent)
-                        }
-                    } catch (_: Throwable) {
-                        null
-                    }
-                } else {
-                    null
-                }
-
                 val tickerText = if (style == "minimal" || style == "green_dot") "" else pillRightText
                 val notification = FocusProtocolHelper.buildFocusNotification(
                     context = context,
@@ -259,8 +237,7 @@ class IdleIslandManager(
                     keepIslandOnLockscreen = true,
                     notificationId = IDLE_ISLAND_ID,
                     forceLockscreenProperty = isLocked,
-                    tickerOverride = tickerText,
-                    customRemoteViews = customRv
+                    tickerOverride = tickerText
                 )
 
                 FocusProtocolHelper.postNotificationSafely(
