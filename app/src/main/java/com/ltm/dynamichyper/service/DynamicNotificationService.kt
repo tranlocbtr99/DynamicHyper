@@ -579,7 +579,8 @@ class DynamicNotificationService : NotificationListenerService() {
             dynamicIslandId = dynamicIslandId,
             showInNotificationShade = showInNotificationShade,
             suppressFloat = suppressFloat,
-            inboxLines = inboxLines
+            inboxLines = inboxLines,
+            isLiquidStyle = prefs.isLiquidNotificationStyle.first()
         )
 
         FocusProtocolHelper.postNotificationSafely(this, dynamicIslandId, notification, scope = serviceScope)

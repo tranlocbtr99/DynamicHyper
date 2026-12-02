@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.ltm.dynamichyper.ui.liquid.LiquidShaderBackground
 import com.ltm.dynamichyper.ui.theme.*
 import kotlinx.coroutines.delay
 
@@ -55,23 +56,25 @@ fun SplashScreen(
             },
         contentAlignment = Alignment.Center
     ) {
+        LiquidShaderBackground()
+
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
-            // Glowing Island Capsule Logo
+            // Glowing Ocean Liquid Island Capsule Logo
             Box(
                 modifier = Modifier
                     .scale(pulseScale)
-                    .width(130.dp)
+                    .width(136.dp)
                     .height(48.dp)
-                    .shadow(30.dp, RoundedCornerShape(26.dp), spotColor = AppleBlue)
+                    .shadow(28.dp, RoundedCornerShape(26.dp), ambientColor = OceanGlowPrimary, spotColor = OceanGlowCyan)
                     .clip(RoundedCornerShape(26.dp))
                     .background(Color.Black)
                     .border(
-                        2.dp,
+                        1.5.dp,
                         Brush.horizontalGradient(
-                            listOf(AppleBlue, ApplePurple, ApplePink)
+                            listOf(OceanGlowPrimary, OceanGlowCyan, OceanGlowPrimary)
                         ),
                         RoundedCornerShape(26.dp)
                     )

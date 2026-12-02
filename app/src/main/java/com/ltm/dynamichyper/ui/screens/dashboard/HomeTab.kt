@@ -1,0 +1,824 @@
+package com.ltm.dynamichyper.ui.screens.dashboard
+
+import android.Manifest
+import android.content.Intent
+import android.os.Build
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.ltm.dynamichyper.core.*
+import com.ltm.dynamichyper.data.PreferencesManager
+import com.ltm.dynamichyper.feature.islands.IdleIslandManager
+import com.ltm.dynamichyper.feature.islands.LiquidIslandExpandActivity
+import com.ltm.dynamichyper.ui.components.DonateBankDialog
+import com.ltm.dynamichyper.ui.liquid.*
+import com.ltm.dynamichyper.ui.screens.DiagnosticLogDialog
+import com.ltm.dynamichyper.ui.screens.TermsAndDisclaimerDialog
+import com.ltm.dynamichyper.ui.theme.*
+import dev.chrisbanes.haze.HazeState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+private data class IdleStyleOption(val key: String, val label: String)
+
+private val IDLE_STYLE_OPTIONS = listOf(
+    IdleStyleOption("minimal", "Tối giản"),
+    IdleStyleOption("green_dot", "Chấm xanh"),
+    IdleStyleOption("weather", "Thời tiết"),
+    IdleStyleOption("battery_temp", "Pin"),
+    IdleStyleOption("ram_usage", "RAM")
+)
+
+/**
+ * Tab 1 — Trang Chủ (Liquid Glass 2.0):
+ * Gọn gàng, tinh tế, thân thiện: Sân khấu Đảo Chờ tương tác trực tiếp + Trạng thái 1-Chạm
+ * + Chọn 5 kiểu Đảo Chờ & thanh trượt đổ chất lỏng + Liquid Bottom Sheets cho Quyền & OTA.
+ */
+@Composable
+internal fun HomeTabScreen(
+    prefs: PreferencesManager,
+    hazeState: HazeState
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val scrollState = rememberScrollState()
+    val currentVersion = remember { "v${OtaUpdateManager.getCurrentVersion(context).removePrefix("v")}" }
+
+    val isIdleEnabled by prefs.isIdleIslandEnabled.collectAsState(initial = true)
+    val idleWidth by prefs.idleIslandWidth.collectAsState(initial = 10)
+    val idleStyle by prefs.idleIslandStyle.collectAsState(initial = "minimal")
+    val devicePreset by prefs.devicePreset.collectAsState(initial = "redmi_k")
+    val isAutoStartMarked by prefs.isAutoStartMarked.collectAsState(initial = false)
+    val isCoreGmsFixEnabled by prefs.isNotifFixCoreGmsEnabled.collectAsState(initial = false)
+    val isAnimatedIdleExpand by prefs.isAnimatedIdleExpandEnabled.collectAsState(initial = true)
+    val fixedNotifPackages by prefs.notifFixPackages.collectAsState(initial = emptySet())
+
+    val bankName by prefs.bankName.collectAsState(initial = "Techcombank")
+    val bankAccount by prefs.bankAccount.collectAsState(initial = "4444444790")
+    val bankOwner by prefs.bankOwner.collectAsState(initial = "Tran Minh Loc")
+
+    var isPostNotifGranted by remember { mutableStateOf(PermissionHelper.isPostNotificationGranted(context)) }
+    var isNotifAccessGranted by remember { mutableStateOf(PermissionHelper.isNotificationAccessGranted(context)) }
+    var isFloatingGranted by remember { mutableStateOf(PermissionHelper.isFloatingNotificationAllowed(context)) }
+    var isFeaturedGranted by remember { mutableStateOf(FocusProtocolHelper.canShowFocus(context) != false) }
+    var isRestrictedAllowed by remember { mutableStateOf(PermissionHelper.isRestrictedSettingsAllowed(context)) }
+    var isBatteryIgnored by remember { mutableStateOf(PermissionHelper.isBatteryOptimizationIgnored(context)) }
+    var isLockscreenOpGranted by remember { mutableStateOf(PermissionHelper.isMiuiOpAllowed(context, 10008)) }
+    var isAutoStartGranted by remember { mutableStateOf(PermissionHelper.isAutoStartOrLockscreenGranted(context, isAutoStartMarked)) }
+    var isShizukuReady by remember { mutableStateOf(ShizukuEngine.hasShizukuPermission()) }
+    var isOneTimeActivated by remember { mutableStateOf(ShizukuEngine.isOneTimeOptimizationActive(context)) }
+
+    var showPermissionsSheet by remember { mutableStateOf(false) }
+    var showMoreSheet by remember { mutableStateOf(false) }
+    var showDiagnosticDialog by remember { mutableStateOf(false) }
+    var showDonateDialog by remember { mutableStateOf(false) }
+    var showTermsDialog by remember { mutableStateOf(false) }
+    var showRestrictedDialog by remember { mutableStateOf(false) }
+    var showRevokeDialog by remember { mutableStateOf(false) }
+    var updateInfoState by remember { mutableStateOf<UpdateInfo?>(null) }
+    var isCheckingUpdate by remember { mutableStateOf(false) }
+    var isTogglingCoreGms by remember { mutableStateOf(false) }
+
+    val postNotifLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        isPostNotifGranted = granted
+        if (!granted) Toast.makeText(context, "Cần quyền thông báo để hiển thị Đảo Động", Toast.LENGTH_SHORT).show()
+    }
+
+    fun refreshStates() {
+        isPostNotifGranted = PermissionHelper.isPostNotificationGranted(context)
+        isNotifAccessGranted = PermissionHelper.isNotificationAccessGranted(context)
+        isFloatingGranted = PermissionHelper.isFloatingNotificationAllowed(context)
+        isFeaturedGranted = FocusProtocolHelper.canShowFocus(context) != false
+        isRestrictedAllowed = PermissionHelper.isRestrictedSettingsAllowed(context)
+        isBatteryIgnored = PermissionHelper.isBatteryOptimizationIgnored(context)
+        isLockscreenOpGranted = PermissionHelper.isMiuiOpAllowed(context, 10008)
+        isAutoStartGranted = PermissionHelper.isAutoStartOrLockscreenGranted(context, isAutoStartMarked)
+        isShizukuReady = ShizukuEngine.hasShizukuPermission()
+        isOneTimeActivated = ShizukuEngine.isOneTimeOptimizationActive(context)
+    }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) refreshStates()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    val isInstallGranted = PermissionHelper.canRequestPackageInstalls(context)
+    val grantedCount = listOf(
+        isPostNotifGranted, isNotifAccessGranted, isFloatingGranted, isFeaturedGranted,
+        isLockscreenOpGranted, isBatteryIgnored, isAutoStartGranted, isInstallGranted
+    ).count { it }
+    val isShizukuOrStandaloneReady = isShizukuReady || isOneTimeActivated
+    val isAllReady = isShizukuOrStandaloneReady && isNotifAccessGranted && isPostNotifGranted && isFloatingGranted
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .statusBarsPadding()
+            .verticalScroll(scrollState)
+            .padding(horizontal = 16.dp, vertical = 10.dp)
+            .padding(bottom = 112.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        // 1. Top Minimal Header
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Dynamic Hyper",
+                    style = Typography.headlineMedium.copy(
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 23.sp,
+                        color = TextPrimary
+                    )
+                )
+                Text(
+                    text = "Liquid Glass • $currentVersion",
+                    style = Typography.bodySmall.copy(color = OceanGlowCyan.copy(alpha = 0.85f), fontSize = 11.5.sp)
+                )
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                HeaderGlassCircleButton(
+                    icon = Icons.Default.BugReport,
+                    tint = TextPrimary,
+                    onClick = { showDiagnosticDialog = true }
+                )
+                HeaderGlassCircleButton(
+                    icon = Icons.Default.MoreHoriz,
+                    tint = OceanGlowCyan,
+                    onClick = { showMoreSheet = true }
+                )
+            }
+        }
+
+        // 2. Interactive Live Island Stage (Hero Centerpiece)
+        LiquidSurface(
+            hazeState = hazeState,
+            cornerRadius = 28.dp,
+            contentPadding = PaddingValues(18.dp),
+            accentBorder = if (isAllReady) OceanGlowCyan else AppleOrange
+        ) {
+            // Sân khấu mô phỏng viên thuốc Đảo có chuyển động morphing chất lỏng
+            InteractiveLiveIslandPreview(
+                isEnabled = isIdleEnabled,
+                style = idleStyle,
+                width = idleWidth,
+                onTapPreview = {
+                    val isAnim = idleStyle == "weather" || idleStyle == "battery_temp" || idleStyle == "ram_usage"
+                    if (isAnim && isAnimatedIdleExpand) {
+                        context.startActivity(
+                            Intent(context, LiquidIslandExpandActivity::class.java).apply {
+                                putExtra(LiquidIslandExpandActivity.EXTRA_STYLE, idleStyle)
+                            }
+                        )
+                    } else {
+                        FocusProtocolHelper.sendVisualTestIsland(context)
+                        Toast.makeText(context, "Đã gửi Đảo Test trực quan!", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            )
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            // Thanh trạng thái gọn + Hành động chính 1-Chạm
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f).padding(end = 10.dp)
+                ) {
+                    val dotColor by animateColorAsState(
+                        targetValue = if (isAllReady) AppleGreen else AppleOrange,
+                        animationSpec = LiquidSprings.viscous(),
+                        label = "heroDot"
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(9.dp)
+                            .clip(CircleShape)
+                            .background(dotColor)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Column {
+                        Text(
+                            text = if (isAllReady) "Đảo Động sẵn sàng 24/7" else "Cần hoàn tất thiết lập ($grantedCount/8)",
+                            style = Typography.titleSmall.copy(
+                                color = TextPrimary,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 13.5.sp
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = if (isShizukuReady) "Shizuku đang kết nối" else if (isOneTimeActivated) "Chế độ độc lập 1-Chạm" else "Chạm nút bên phải để kích hoạt",
+                            style = Typography.bodySmall.copy(color = TextSecondary, fontSize = 11.sp),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                if (isAllReady) {
+                    LiquidActionPill(
+                        text = "Test Đảo",
+                        icon = Icons.Default.PlayArrow,
+                        active = true,
+                        accentColor = OceanGlowPrimary,
+                        onClick = {
+                            FocusProtocolHelper.sendVisualTestIsland(context)
+                            if (isIdleEnabled) {
+                                IdleIslandManager.showIdleIsland(context, idleWidth, idleStyle, force = true)
+                            }
+                            Toast.makeText(context, "Đã bắn Đảo Test lên nốt ruồi!", Toast.LENGTH_SHORT).show()
+                        }
+                    )
+                } else {
+                    LiquidActionPill(
+                        text = if (isShizukuReady) "Kích hoạt 1-Chạm" else "Thiết lập",
+                        icon = if (isShizukuReady) Icons.Default.Bolt else Icons.Default.Tune,
+                        active = true,
+                        accentColor = if (isShizukuReady) OceanGlowPrimary else AppleOrange,
+                        onClick = {
+                            if (isShizukuReady) {
+                                scope.launch {
+                                    val ok = withContext(Dispatchers.IO) {
+                                        ShizukuEngine.applyOneTouchOptimizations(context)
+                                    }
+                                    if (ok) {
+                                        prefs.setAutoStartMarked(true)
+                                        refreshStates()
+                                        if (isIdleEnabled) {
+                                            IdleIslandManager.showIdleIsland(context, idleWidth, idleStyle, force = true)
+                                        }
+                                        Toast.makeText(context, "Kích hoạt 1-Chạm thành công!", Toast.LENGTH_SHORT).show()
+                                    } else {
+                                        showPermissionsSheet = true
+                                    }
+                                }
+                            } else {
+                                showPermissionsSheet = true
+                            }
+                        }
+                    )
+                }
+            }
+        }
+
+        // 3. Card Đảo Chờ 24/7 & Thanh Trượt Đổ Chất Lỏng
+        LiquidSectionLabel(
+            title = "Đảo Chờ 24/7",
+            subtitle = "Chạm sân khấu phía trên để xem trước thẻ bung ảnh động"
+        )
+        LiquidSurface(hazeState = hazeState) {
+            LiquidSettingRow(
+                title = "Hiển thị Đảo Chờ",
+                subtitle = "Giữ viên thuốc gọn đẹp quanh nốt ruồi khi không có thông báo",
+                checked = isIdleEnabled,
+                onCheckedChange = { checked ->
+                    scope.launch {
+                        prefs.setIdleIslandEnabled(checked)
+                        if (checked) {
+                            IdleIslandManager.showIdleIsland(context, idleWidth, idleStyle, force = true)
+                        } else {
+                            IdleIslandManager.hideIdleIsland(context)
+                        }
+                    }
+                }
+            )
+
+            AnimatedVisibility(
+                visible = isIdleEnabled,
+                enter = LiquidSprings.expandEnter,
+                exit = LiquidSprings.expandExit
+            ) {
+                Column {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    val selectedOpt = IDLE_STYLE_OPTIONS.firstOrNull { it.key == idleStyle } ?: IDLE_STYLE_OPTIONS.first()
+                    LiquidSegmentedBar(
+                        items = IDLE_STYLE_OPTIONS,
+                        selectedItem = selectedOpt,
+                        labelProvider = { it.label },
+                        onSelect = { opt ->
+                            scope.launch {
+                                prefs.setIdleIslandStyle(opt.key)
+                                IdleIslandManager.showIdleIsland(context, idleWidth, opt.key, force = true)
+                            }
+                        }
+                    )
+
+                    AnimatedVisibility(
+                        visible = idleStyle == "minimal",
+                        enter = LiquidSprings.expandEnter,
+                        exit = LiquidSprings.expandExit
+                    ) {
+                        var liveWidth by remember(idleWidth) { mutableIntStateOf(idleWidth) }
+                        Column(modifier = Modifier.padding(top = 12.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Độ rộng viên thuốc: $liveWidth",
+                                    color = TextPrimary,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = "4 (Ôm sát) – 20 (Rộng)",
+                                    color = OceanGlowCyan,
+                                    fontSize = 11.sp
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(8.dp))
+                            LiquidWaveSlider(
+                                value = liveWidth,
+                                range = 4..20,
+                                onValueChange = { liveWidth = it },
+                                onValueChangeFinished = { newW ->
+                                    scope.launch {
+                                        prefs.setIdleIslandWidth(newW)
+                                        prefs.setDevicePreset("custom")
+                                        IdleIslandManager.updateIdleIslandWidth(context, newW)
+                                    }
+                                }
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                listOf(
+                                    Triple("xiaomi_flagship", "Xiaomi Số", 8),
+                                    Triple("redmi_k", "Redmi K / POCO", 10),
+                                    Triple("redmi_note", "Redmi Note", 12)
+                                ).forEach { (key, label, presetW) ->
+                                    LiquidActionPill(
+                                        text = label,
+                                        active = devicePreset == key,
+                                        accentColor = OceanGlowPrimary,
+                                        modifier = Modifier.weight(1f),
+                                        onClick = {
+                                            liveWidth = presetW
+                                            scope.launch {
+                                                prefs.setDevicePreset(key)
+                                                prefs.setIdleIslandWidth(presetW)
+                                                IdleIslandManager.updateIdleIslandWidth(context, presetW)
+                                            }
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+                    HorizontalDivider(color = GlassBorderSubtle)
+                    Spacer(modifier = Modifier.height(4.dp))
+
+                    LiquidSettingRow(
+                        title = "Thẻ bung ảnh động (Thời tiết • Pin • RAM)",
+                        subtitle = "Chạm Đảo Chờ để bung thẻ kính lỏng có sóng & hiệu ứng động 60fps",
+                        checked = isAnimatedIdleExpand,
+                        onCheckedChange = { enabled ->
+                            scope.launch {
+                                prefs.setAnimatedIdleExpandEnabled(enabled)
+                                IdleIslandManager.showIdleIsland(context, idleWidth, idleStyle, force = true)
+                            }
+                        }
+                    )
+                }
+            }
+        }
+
+        // 4. Card Hệ Thống & Fix Thông Báo Nhanh
+        LiquidSectionLabel(
+            title = "Hệ Thống & Fix Thông Báo",
+            subtitle = "Mọi tùy chọn đều có thể bật/tắt và hoàn tác tức thì"
+        )
+        LiquidSurface(hazeState = hazeState) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                    Text(
+                        text = "Core GMS Fix (HyperOS)",
+                        style = Typography.titleSmall.copy(color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                    )
+                    Text(
+                        text = if (fixedNotifPackages.isEmpty()) "Chống đóng băng Google Push • Tắt để hoàn tác"
+                        else "Đang bảo vệ ${fixedNotifPackages.size} app (quản lý ở tab Ứng Dụng)",
+                        style = Typography.bodySmall.copy(color = TextSecondary, fontSize = 11.5.sp)
+                    )
+                }
+                if (isTogglingCoreGms) {
+                    CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp, color = OceanGlowCyan)
+                } else {
+                    LiquidDropSwitch(
+                        checked = isCoreGmsFixEnabled,
+                        onCheckedChange = { enable ->
+                            scope.launch {
+                                isTogglingCoreGms = true
+                                val ok = withContext(Dispatchers.IO) {
+                                    if (enable) NotificationFixEngine.applyCoreGmsFix(context)
+                                    else NotificationFixEngine.revertCoreGmsFix(context)
+                                }
+                                if (ok) {
+                                    prefs.setNotifFixCoreGmsEnabled(enable)
+                                    Toast.makeText(
+                                        context,
+                                        if (enable) "Đã bật Core GMS Fix" else "Đã tắt & hoàn tác Core GMS về mặc định",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                } else {
+                                    Toast.makeText(context, "Cần bật Shizuku để thực hiện", Toast.LENGTH_SHORT).show()
+                                }
+                                isTogglingCoreGms = false
+                            }
+                        }
+                    )
+                }
+            }
+
+            HorizontalDivider(color = GlassBorderSubtle, modifier = Modifier.padding(vertical = 8.dp))
+
+            // Mở Liquid Bottom Sheet Quyền hệ thống
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .liquidPress(onClick = { showPermissionsSheet = true })
+                    .padding(vertical = 8.dp, horizontal = 2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Quyền hệ thống & Shizuku",
+                        style = Typography.titleSmall.copy(color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                    )
+                    Text(
+                        text = "Đã cấp $grantedCount/8 quyền • Quản lý 1-Chạm & Thu hồi quyền",
+                        style = Typography.bodySmall.copy(color = TextSecondary, fontSize = 11.5.sp)
+                    )
+                }
+                Icon(imageVector = Icons.Default.ChevronRight, contentDescription = null, tint = OceanGlowCyan)
+            }
+        }
+    }
+
+    // ================= LIQUID BOTTOM SHEET: QUYỀN HỆ THỐNG =================
+    if (showPermissionsSheet) {
+        LiquidBottomSheet(
+            onDismissRequest = { showPermissionsSheet = false },
+            title = "Quyền hệ thống ($grantedCount/8)",
+            subtitle = "Bật Shizuku 1 lần để tự động hóa hoặc cấp thủ công từng quyền bên dưới"
+        ) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                CompactPermissionItem("Thông báo ứng dụng", Icons.Default.Notifications, isPostNotifGranted, {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        postNotifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    } else PermissionHelper.openAppNotificationSettings(context)
+                })
+                CompactPermissionItem("Truy cập thông báo (Listener)", Icons.Default.NotificationsActive, isNotifAccessGranted, {
+                    if (!isRestrictedAllowed && !isNotifAccessGranted) showRestrictedDialog = true
+                    else PermissionHelper.openNotificationAccessSettings(context)
+                })
+                CompactPermissionItem("Thông báo nổi (HyperOS)", Icons.Default.Layers, isFloatingGranted, {
+                    if (isShizukuReady) {
+                        PermissionHelper.setMiuiFloatingNotificationEnabled(context.packageName, true)
+                        refreshStates()
+                    } else PermissionHelper.openMiuiOtherPermissions(context)
+                })
+                CompactPermissionItem("Thông báo tiêu điểm (Focus)", Icons.Default.AutoAwesome, isFeaturedGranted, {
+                    PermissionHelper.openAppNotificationSettings(context)
+                })
+                CompactPermissionItem("Tự khởi chạy (Autostart)", Icons.Default.RocketLaunch, isAutoStartGranted, {
+                    scope.launch { prefs.setAutoStartMarked(true) }
+                    NotificationFixEngine.openMiuiAutoStartSettings(context)
+                })
+                CompactPermissionItem("Không hạn chế pin", Icons.Default.BatteryChargingFull, isBatteryIgnored, {
+                    PermissionHelper.requestIgnoreBatteryOptimizations(context)
+                })
+                CompactPermissionItem("Hiển thị trên màn hình khóa", Icons.Default.LockOpen, isLockscreenOpGranted, {
+                    PermissionHelper.openMiuiOtherPermissions(context)
+                })
+                CompactPermissionItem("Cài đặt bản cập nhật OTA", Icons.Default.SystemUpdate, isInstallGranted, {
+                    PermissionHelper.openInstallPermissionSettings(context)
+                })
+
+                Spacer(modifier = Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    LiquidActionPill(
+                        text = if (isShizukuReady) "Kích hoạt 1-Chạm" else "Cấp quyền Shizuku",
+                        icon = Icons.Default.Bolt,
+                        active = true,
+                        accentColor = OceanGlowPrimary,
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            if (isShizukuReady) {
+                                scope.launch {
+                                    val ok = withContext(Dispatchers.IO) { ShizukuEngine.applyOneTouchOptimizations(context) }
+                                    if (ok) {
+                                        prefs.setAutoStartMarked(true)
+                                        refreshStates()
+                                        Toast.makeText(context, "Đã kích hoạt 1-Chạm!", Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            } else {
+                                ShizukuEngine.requestShizukuPermission()
+                            }
+                        }
+                    )
+                    LiquidActionPill(
+                        text = "Thu hồi & Đặt lại",
+                        icon = Icons.Default.Restore,
+                        active = false,
+                        accentColor = AppleOrange,
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            showPermissionsSheet = false
+                            showRevokeDialog = true
+                        }
+                    )
+                }
+            }
+        }
+    }
+
+    // ================= LIQUID BOTTOM SHEET: OTA • ỦNG HỘ • ĐIỀU KHOẢN =================
+    if (showMoreSheet) {
+        LiquidBottomSheet(
+            onDismissRequest = { showMoreSheet = false },
+            title = "Dynamic Hyper $currentVersion",
+            subtitle = "Cập nhật OTA, nhật ký chẩn đoán & ủng hộ tác giả"
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                LiquidActionPill(
+                    text = if (isCheckingUpdate) "Đang kiểm tra bản mới..." else "Kiểm tra cập nhật OTA ($currentVersion)",
+                    icon = Icons.Default.CloudSync,
+                    active = true,
+                    accentColor = OceanGlowPrimary,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        scope.launch {
+                            isCheckingUpdate = true
+                            val update = OtaUpdateManager.checkUpdate(context)
+                            isCheckingUpdate = false
+                            if (update != null && update.hasUpdate) {
+                                showMoreSheet = false
+                                updateInfoState = update
+                            } else {
+                                Toast.makeText(context, "Đang dùng bản mới nhất ($currentVersion)!", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    }
+                )
+                LiquidActionPill(
+                    text = "Nhật ký chẩn đoán ROM & Đảo",
+                    icon = Icons.Default.BugReport,
+                    active = false,
+                    accentColor = OceanGlowCyan,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        showMoreSheet = false
+                        showDiagnosticDialog = true
+                    }
+                )
+                LiquidActionPill(
+                    text = "Ủng hộ tác giả (Techcombank)",
+                    icon = Icons.Default.Favorite,
+                    active = false,
+                    accentColor = ApplePink,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        showMoreSheet = false
+                        showDonateDialog = true
+                    }
+                )
+                LiquidActionPill(
+                    text = "Điều khoản & Miễn trừ trách nhiệm",
+                    icon = Icons.Default.Description,
+                    active = false,
+                    accentColor = TextSecondary,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        showMoreSheet = false
+                        showTermsDialog = true
+                    }
+                )
+            }
+        }
+    }
+
+    // ================= DIALOGS =================
+    if (showDiagnosticDialog) DiagnosticLogDialog(onDismissRequest = { showDiagnosticDialog = false })
+    if (showTermsDialog) TermsAndDisclaimerDialog(onAccept = { showTermsDialog = false })
+    if (showDonateDialog) {
+        DonateBankDialog(
+            bankName = bankName,
+            accountNumber = bankAccount,
+            accountOwner = bankOwner,
+            onDismiss = { showDonateDialog = false }
+        )
+    }
+    if (showRestrictedDialog) {
+        AlertDialog(
+            onDismissRequest = { showRestrictedDialog = false },
+            title = { Text("Mở khóa Cài đặt bị hạn chế") },
+            text = { Text("Vào Thông tin ứng dụng → bấm dấu 3 chấm góc trên phải → chọn 'Cho phép cài đặt bị hạn chế', sau đó bật Truy cập thông báo.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    showRestrictedDialog = false
+                    NotificationFixEngine.openAppDetailsSettings(context, context.packageName)
+                }) { Text("Mở Cài đặt") }
+            },
+            dismissButton = { TextButton(onClick = { showRestrictedDialog = false }) { Text("Đóng") } }
+        )
+    }
+    if (showRevokeDialog) {
+        AlertDialog(
+            onDismissRequest = { showRevokeDialog = false },
+            title = { Text("Thu hồi & Đặt lại toàn bộ?") },
+            text = { Text("Tắt Đảo Chờ và hoàn tác toàn bộ quyền Shizuku / XMSF đã cấp về trạng thái mặc định của hệ thống.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    showRevokeDialog = false
+                    scope.launch {
+                        prefs.setAutoStartMarked(false)
+                        prefs.setIdleIslandEnabled(false)
+                        IdleIslandManager.hideIdleIsland(context)
+                        withContext(Dispatchers.IO) { ShizukuEngine.revokeAllGrantedPermissions(context) }
+                        refreshStates()
+                        Toast.makeText(context, "Đã đặt lại trạng thái mặc định", Toast.LENGTH_SHORT).show()
+                    }
+                }) { Text("Xác nhận", color = CoralRed) }
+            },
+            dismissButton = { TextButton(onClick = { showRevokeDialog = false }) { Text("Hủy") } }
+        )
+    }
+    updateInfoState?.let { info ->
+        AlertDialog(
+            onDismissRequest = { updateInfoState = null },
+            title = { Text("Có bản cập nhật mới: v${info.latestVersion}") },
+            text = { Text(info.changelog) },
+            confirmButton = {
+                TextButton(onClick = {
+                    val dl = info.downloadUrl
+                    updateInfoState = null
+                    OtaUpdateManager.startDownloadAndInstall(context, dl)
+                }) { Text("Tải & Cài đặt") }
+            },
+            dismissButton = { TextButton(onClick = { updateInfoState = null }) { Text("Để sau") } }
+        )
+    }
+}
+
+@Composable
+private fun HeaderGlassCircleButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    tint: Color,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .size(38.dp)
+            .clip(CircleShape)
+            .background(Color.White.copy(alpha = 0.08f))
+            .border(0.75.dp, GlassBorderSubtle, CircleShape)
+            .liquidPress(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(imageVector = icon, contentDescription = null, tint = tint, modifier = Modifier.size(19.dp))
+    }
+}
+
+@Composable
+private fun InteractiveLiveIslandPreview(
+    isEnabled: Boolean,
+    style: String,
+    width: Int,
+    onTapPreview: () -> Unit
+) {
+    val targetWidthDp = when {
+        !isEnabled -> 78.dp
+        style == "minimal" -> (86 + ((width - 4).coerceIn(0, 16) * 4)).dp
+        style == "green_dot" -> 108.dp
+        else -> 168.dp
+    }
+    val animWidth by animateDpAsState(
+        targetValue = targetWidthDp,
+        animationSpec = LiquidSprings.mercury(),
+        label = "previewIslandW"
+    )
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(64.dp)
+            .clip(RoundedCornerShape(20.dp))
+            .background(Color.Black.copy(alpha = 0.32f))
+            .border(0.6.dp, GlassBorderSubtle, RoundedCornerShape(20.dp))
+            .liquidPress(onClick = onTapPreview),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .width(animWidth)
+                .height(34.dp)
+                .shadow(12.dp, CircleShape, ambientColor = OceanGlowPrimary.copy(alpha = 0.45f))
+                .clip(CircleShape)
+                .background(Color.Black)
+                .border(0.8.dp, OceanGlowCyan.copy(alpha = if (isEnabled) 0.45f else 0.15f), CircleShape)
+                .padding(horizontal = 12.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            AnimatedContent(
+                targetState = if (!isEnabled) "off" else style,
+                transitionSpec = { LiquidSprings.tabTransition() },
+                label = "previewStyleContent"
+            ) { s ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    when (s) {
+                        "off" -> {
+                            Box(modifier = Modifier.size(10.dp).clip(CircleShape).background(Color(0xFF1A1F29)))
+                            Spacer(modifier = Modifier.weight(1f))
+                        }
+                        "minimal" -> {
+                            Spacer(modifier = Modifier.weight(1f))
+                            Box(modifier = Modifier.size(11.dp).clip(CircleShape).background(Color(0xFF131B26)))
+                            Spacer(modifier = Modifier.weight(1f))
+                        }
+                        "green_dot" -> {
+                            Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(AppleGreen))
+                            Box(modifier = Modifier.size(10.dp).clip(CircleShape).background(Color(0xFF131B26)))
+                        }
+                        "weather" -> {
+                            Icon(Icons.Default.WbSunny, null, tint = AppleYellow, modifier = Modifier.size(14.dp))
+                            Text("29°C", color = AppleYellow, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                        }
+                        "battery_temp" -> {
+                            Icon(Icons.Default.Thermostat, null, tint = AppleGreen, modifier = Modifier.size(14.dp))
+                            Text("34°C", color = AppleGreen, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                        }
+                        else -> {
+                            Icon(Icons.Default.Memory, null, tint = OceanGlowCyan, modifier = Modifier.size(14.dp))
+                            Text("5.4G", color = OceanGlowCyan, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

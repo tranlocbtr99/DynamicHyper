@@ -41,7 +41,8 @@ object NotificationPayloadBuilder {
         dynamicIslandId: Int,
         showInNotificationShade: Boolean = true,
         suppressFloat: Boolean = false,
-        inboxLines: List<String> = emptyList()
+        inboxLines: List<String> = emptyList(),
+        isLiquidStyle: Boolean = true
     ): Notification {
         val notif = sbn.notification
         val appLabel = getAppLabel(context, sbn.packageName)
@@ -61,10 +62,10 @@ object NotificationPayloadBuilder {
             otpCode = otpCode,
             moneyPill = moneyPill
         )
-        val ringedAvatar = if (isGradientGlow || isAlarm) {
-            applyGradientGlowRing(rawAvatarBmp, highlightColor)
-        } else {
-            rawAvatarBmp
+        val ringedAvatar = when {
+            isLiquidStyle && !isAlarm -> applyLiquidDropletRing(rawAvatarBmp, highlightColor)
+            isGradientGlow || isAlarm -> applyGradientGlowRing(rawAvatarBmp, highlightColor)
+            else -> rawAvatarBmp
         }
         val avatarBmp = if (hasSenderAvatar && !isMedia && !isAlarm) {
             overlayAppBadge(context, ringedAvatar, sbn.packageName)
@@ -697,6 +698,62 @@ object NotificationPayloadBuilder {
         paint.xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_IN)
         canvas.drawBitmap(src, null, rect, paint)
         return output
+    }
+
+    /**
+     * Vẽ vòng kính lỏng phản quang giọt nước (Liquid Glass Specular Ring) quanh avatar người gửi.
+     */
+    private fun applyLiquidDropletRing(src: Bitmap, accentHex: String): Bitmap {
+        val size = 112
+        val out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(out)
+        val center = size / 2f
+        val accent = try { Color.parseColor(accentHex) } catch (_: Throwable) { Color.parseColor("#0A84FF") }
+        val cyan = Color.parseColor("#00D2FF")
+
+        // Quầng khúc xạ chất lỏng xanh biển
+        val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = RadialGradient(
+                center, center, center,
+                intArrayOf(Color.TRANSPARENT, Color.argb(115, Color.red(cyan), Color.green(cyan), Color.blue(cyan)), Color.TRANSPARENT),
+                floatArrayOf(0.72f, 0.89f, 1.0f),
+                Shader.TileMode.CLAMP
+            )
+        }
+        canvas.drawCircle(center, center, center, glowPaint)
+
+        // Avatar tròn sắc nét ở tâm
+        val innerPad = 11f
+        val dst = RectF(innerPad, innerPad, size - innerPad, size - innerPad)
+        canvas.drawBitmap(src, null, dst, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+
+        // Viền kính lỏng chuyển sắc đại dương
+        val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 4.2f
+            shader = SweepGradient(
+                center, center,
+                intArrayOf(cyan, accent, Color.WHITE, cyan),
+                floatArrayOf(0f, 0.4f, 0.72f, 1f)
+            )
+        }
+        canvas.drawCircle(center, center, center - 8.5f, ringPaint)
+
+        // Vệt phản chiếu giọt nước (Specular Arc) phía trên trái
+        val specPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 2.6f
+            strokeCap = Paint.Cap.ROUND
+            color = Color.argb(210, 255, 255, 255)
+        }
+        canvas.drawArc(
+            RectF(12f, 12f, size - 12f, size - 12f),
+            205f,
+            58f,
+            false,
+            specPaint
+        )
+        return out
     }
 
     private fun applyGradientGlowRing(src: Bitmap, accentHex: String): Bitmap {

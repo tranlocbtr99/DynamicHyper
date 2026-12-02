@@ -188,12 +188,24 @@ class IdleIslandManager(
                     PIC_HIDDEN to FocusProtocolHelper.HIDDEN_PIXEL_BITMAP
                 )
 
+                val animatedExpand = try {
+                    kotlinx.coroutines.runBlocking { PreferencesManager(context).isAnimatedIdleExpandEnabled.first() }
+                } catch (_: Throwable) { true }
+                val isAnimatedStyle = style == "weather" || style == "battery_temp" || style == "ram_usage"
+                val tapIntent = if (animatedExpand && isAnimatedStyle) {
+                    Intent(context, LiquidIslandExpandActivity::class.java).apply {
+                        putExtra(LiquidIslandExpandActivity.EXTRA_STYLE, style)
+                        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                    }
+                } else {
+                    Intent(context, MainActivity::class.java).apply {
+                        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                    }
+                }
                 val contentIntent = PendingIntent.getActivity(
                     context,
                     IDLE_ISLAND_ID,
-                    Intent(context, MainActivity::class.java).apply {
-                        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
-                    },
+                    tapIntent,
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                 )
 

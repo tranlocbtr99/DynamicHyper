@@ -1,0 +1,346 @@
+package com.ltm.dynamichyper.ui.screens.dashboard
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.ltm.dynamichyper.core.ShizukuEngine
+import com.ltm.dynamichyper.data.PreferencesManager
+import com.ltm.dynamichyper.ui.liquid.*
+import com.ltm.dynamichyper.ui.theme.*
+import dev.chrisbanes.haze.HazeState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * Tab 2 — Tính Năng Đảo (Liquid Glass 2.0):
+ * Lưới Bento Kính Lỏng 2×2 cho 4 Đảo chủ lực + Hành vi Thông báo Đảo (gồm tùy chọn Chất Lỏng)
+ * + Đảo Trạng Thái Hệ Thống. Mọi tính năng đều có thể bật/tắt độc lập bất cứ lúc nào.
+ */
+@Composable
+internal fun IslandsTabScreen(
+    prefs: PreferencesManager,
+    hazeState: HazeState
+) {
+    val scope = rememberCoroutineScope()
+    val scrollState = rememberScrollState()
+
+    val isCallEnabled by prefs.isCallIslandEnabled.collectAsState(initial = true)
+    val isBlockFullscreenCall by prefs.isBlockFullscreenCall.collectAsState(initial = true)
+    val isMusicEnabled by prefs.isMusicEnabled.collectAsState(initial = true)
+    val isChargingEnabled by prefs.isChargingEnabled.collectAsState(initial = true)
+    val isChargingWattage by prefs.isChargingWattageEnabled.collectAsState(initial = true)
+    val isChargingEta by prefs.isChargingTimeToFullEnabled.collectAsState(initial = true)
+    val isScreenRecording by prefs.isScreenRecordingIslandEnabled.collectAsState(initial = true)
+
+    val isLiquidNotifStyle by prefs.isLiquidNotificationStyle.collectAsState(initial = true)
+    val isGradientGlow by prefs.isNotificationGradientGlow.collectAsState(initial = true)
+    val isPersistentNotif by prefs.isPersistentNotificationIsland.collectAsState(initial = true)
+    val isHideOriginal by prefs.isHideOriginalNotification.collectAsState(initial = true)
+    val isIslandSound by prefs.isIslandSoundEnabled.collectAsState(initial = true)
+    val isSuppressBubble by prefs.isSuppressChatBubble.collectAsState(initial = true)
+
+    val isVpnEnabled by prefs.isVpnIslandEnabled.collectAsState(initial = true)
+    val isRingerEnabled by prefs.isRingerIslandEnabled.collectAsState(initial = true)
+    val isBluetoothEnabled by prefs.isBluetoothIslandEnabled.collectAsState(initial = true)
+    val isPaletteColor by prefs.isPaletteColorEnabled.collectAsState(initial = true)
+    val isPersistentMode by prefs.isPersistentMode.collectAsState(initial = true)
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .statusBarsPadding()
+            .verticalScroll(scrollState)
+            .padding(horizontal = 16.dp, vertical = 10.dp)
+            .padding(bottom = 112.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        // Header tối giản
+        Column(modifier = Modifier.padding(horizontal = 4.dp)) {
+            Text(
+                text = "Đảo Động",
+                style = Typography.headlineMedium.copy(fontWeight = FontWeight.Bold, fontSize = 23.sp, color = TextPrimary)
+            )
+            Text(
+                text = "Chạm ô kính để bật/tắt nhanh từng hiệu ứng đảo",
+                style = Typography.bodySmall.copy(color = TextSecondary, fontSize = 12.sp)
+            )
+        }
+
+        // Lưới Bento Kính Lỏng 2x2 cho 4 Đảo chủ lực
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                LiquidBentoTile(
+                    title = "Cuộc Gọi",
+                    subtitle = if (isCallEnabled) "Đang bật" else "Đã tắt",
+                    icon = Icons.Default.Call,
+                    active = isCallEnabled,
+                    accentColor = AppleGreen,
+                    modifier = Modifier.weight(1f),
+                    onClick = { scope.launch { prefs.setCallIslandEnabled(!isCallEnabled) } }
+                )
+                LiquidBentoTile(
+                    title = "Âm Nhạc",
+                    subtitle = if (isMusicEnabled) "Đĩa Vinyl + Sóng" else "Đã tắt",
+                    icon = Icons.Default.MusicNote,
+                    active = isMusicEnabled,
+                    accentColor = OceanGlowCyan,
+                    modifier = Modifier.weight(1f),
+                    onClick = { scope.launch { prefs.setMusicEnabled(!isMusicEnabled) } }
+                )
+            }
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                LiquidBentoTile(
+                    title = "Sạc Pin",
+                    subtitle = if (isChargingEnabled) "Bung 6s tự thu" else "Đã tắt",
+                    icon = Icons.Default.Bolt,
+                    active = isChargingEnabled,
+                    accentColor = OceanGlowPrimary,
+                    modifier = Modifier.weight(1f),
+                    onClick = { scope.launch { prefs.setChargingEnabled(!isChargingEnabled) } }
+                )
+                LiquidBentoTile(
+                    title = "Quay Màn Hình",
+                    subtitle = if (isScreenRecording) "Đang bật" else "Đã tắt",
+                    icon = Icons.Default.FiberManualRecord,
+                    active = isScreenRecording,
+                    accentColor = CoralRed,
+                    modifier = Modifier.weight(1f),
+                    onClick = { scope.launch { prefs.setScreenRecordingIslandEnabled(!isScreenRecording) } }
+                )
+            }
+        }
+
+        // Tùy chọn phụ khi bật Cuộc gọi hoặc Sạc pin
+        AnimatedVisibility(
+            visible = isCallEnabled || isChargingEnabled,
+            enter = LiquidSprings.expandEnter,
+            exit = LiquidSprings.expandExit
+        ) {
+            LiquidSurface(hazeState = hazeState) {
+                if (isCallEnabled) {
+                    LiquidSettingRow(
+                        title = "Chặn cuộc gọi bung chiếm màn hình",
+                        subtitle = "Đưa cuộc gọi lên đảo, không cướp toàn màn hình đang dùng (Shizuku)",
+                        checked = isBlockFullscreenCall,
+                        onCheckedChange = { checked ->
+                            scope.launch {
+                                prefs.setBlockFullscreenCall(checked)
+                                withContext(Dispatchers.IO) { ShizukuEngine.blockAllFullScreenCalls(checked) }
+                            }
+                        }
+                    )
+                }
+                if (isCallEnabled && isChargingEnabled) {
+                    HorizontalDivider(color = GlassBorderSubtle, modifier = Modifier.padding(vertical = 4.dp))
+                }
+                if (isChargingEnabled) {
+                    LiquidSettingRow(
+                        title = "Hiển thị công suất sạc (W)",
+                        subtitle = "Đo công suất sạc & phân loại HyperCharge / Turbo / Fast",
+                        checked = isChargingWattage,
+                        onCheckedChange = { scope.launch { prefs.setChargingWattageEnabled(it) } }
+                    )
+                    HorizontalDivider(color = GlassBorderSubtle, modifier = Modifier.padding(vertical = 4.dp))
+                    LiquidSettingRow(
+                        title = "Ước tính thời gian sạc đầy",
+                        subtitle = "Hiển thị số phút dự kiến đầy 100%",
+                        checked = isChargingEta,
+                        onCheckedChange = { scope.launch { prefs.setChargingTimeToFullEnabled(it) } }
+                    )
+                }
+            }
+        }
+
+        // Nhóm: Hành vi & Hiệu ứng Thông Báo Đảo
+        LiquidSectionLabel(
+            title = "Thông Báo & Phong Cách Chất Lỏng",
+            subtitle = "Tùy biến giao diện khi tin nhắn bung lên Đảo"
+        )
+        LiquidSurface(hazeState = hazeState) {
+            LiquidSettingRow(
+                title = "Phong cách Chất Lỏng (Liquid Style)",
+                subtitle = "Vòng kính lỏng phản quang giọt nước xanh biển quanh avatar khi bung thông báo",
+                checked = isLiquidNotifStyle,
+                onCheckedChange = { scope.launch { prefs.setLiquidNotificationStyle(it) } }
+            )
+            HorizontalDivider(color = GlassBorderSubtle, modifier = Modifier.padding(vertical = 4.dp))
+            LiquidSettingRow(
+                title = "Viền phát sáng theo màu app",
+                subtitle = "Tạo viền glow nổi bật quanh biểu tượng ứng dụng",
+                checked = isGradientGlow,
+                onCheckedChange = { scope.launch { prefs.setNotificationGradientGlow(it) } }
+            )
+            HorizontalDivider(color = GlassBorderSubtle, modifier = Modifier.padding(vertical = 4.dp))
+            LiquidSettingRow(
+                title = "Giữ đảo thông báo",
+                subtitle = "Giữ viên thuốc hiển thị trên thanh trạng thái đến khi bạn đọc",
+                checked = isPersistentNotif,
+                onCheckedChange = { scope.launch { prefs.setPersistentNotificationIsland(it) } }
+            )
+            HorizontalDivider(color = GlassBorderSubtle, modifier = Modifier.padding(vertical = 4.dp))
+            LiquidSettingRow(
+                title = "Ẩn thông báo gốc bị trùng",
+                subtitle = "Gom gọn về 1 thẻ Đảo duy nhất, không hiện 2 thông báo cùng lúc",
+                checked = isHideOriginal,
+                onCheckedChange = { scope.launch { prefs.setHideOriginalNotification(it) } }
+            )
+            HorizontalDivider(color = GlassBorderSubtle, modifier = Modifier.padding(vertical = 4.dp))
+            LiquidSettingRow(
+                title = "Giữ âm thanh & rung gốc",
+                subtitle = "Bảo toàn chuông thông báo của Zalo, Messenger khi đưa lên Đảo",
+                checked = isIslandSound,
+                onCheckedChange = { scope.launch { prefs.setIslandSoundEnabled(it) } }
+            )
+            HorizontalDivider(color = GlassBorderSubtle, modifier = Modifier.padding(vertical = 4.dp))
+            LiquidSettingRow(
+                title = "Chặn bong bóng chat đè Đảo",
+                subtitle = "Giảm xung đột với bong bóng chat nổi trên màn hình",
+                checked = isSuppressBubble,
+                onCheckedChange = { scope.launch { prefs.setSuppressChatBubble(it) } }
+            )
+        }
+
+        // Nhóm: Đảo Trạng Thái & Nền
+        LiquidSectionLabel(
+            title = "Đảo Trạng Thái & Duy Trì Nền",
+            subtitle = "VPN, âm thanh, Bluetooth và bảo vệ đa nhiệm"
+        )
+        LiquidSurface(hazeState = hazeState) {
+            LiquidSettingRow(
+                title = "Đảo Trạng Thái VPN",
+                subtitle = "Hiển thị ổ khóa bảo mật khi bật VPN / 1.1.1.1",
+                checked = isVpnEnabled,
+                onCheckedChange = { scope.launch { prefs.setVpnIslandEnabled(it) } }
+            )
+            HorizontalDivider(color = GlassBorderSubtle, modifier = Modifier.padding(vertical = 4.dp))
+            LiquidSettingRow(
+                title = "Đảo Chuông / Rung / Im lặng",
+                subtitle = "Bung đảo báo trạng thái âm thanh kiểu iOS khi gạt chế độ",
+                checked = isRingerEnabled,
+                onCheckedChange = { scope.launch { prefs.setRingerIslandEnabled(it) } }
+            )
+            HorizontalDivider(color = GlassBorderSubtle, modifier = Modifier.padding(vertical = 4.dp))
+            LiquidSettingRow(
+                title = "Đảo Tai Nghe Bluetooth & % Pin",
+                subtitle = "Hiển thị tên tai nghe và phần trăm pin khi kết nối",
+                checked = isBluetoothEnabled,
+                onCheckedChange = { scope.launch { prefs.setBluetoothIslandEnabled(it) } }
+            )
+            HorizontalDivider(color = GlassBorderSubtle, modifier = Modifier.padding(vertical = 4.dp))
+            LiquidSettingRow(
+                title = "Màu đảo theo bìa nhạc (Palette)",
+                subtitle = "Tự đồng bộ sắc độ sóng âm theo ảnh bìa bài hát",
+                checked = isPaletteColor,
+                onCheckedChange = { scope.launch { prefs.setPaletteColorEnabled(it) } }
+            )
+            HorizontalDivider(color = GlassBorderSubtle, modifier = Modifier.padding(vertical = 4.dp))
+            LiquidSettingRow(
+                title = "Bất tử khi xóa đa nhiệm",
+                subtitle = "Giữ dịch vụ Đảo hoạt động ổn định khi bấm Xóa tất cả",
+                checked = isPersistentMode,
+                onCheckedChange = { scope.launch { prefs.setPersistentMode(it) } }
+            )
+        }
+    }
+}
+
+@Composable
+private fun LiquidBentoTile(
+    title: String,
+    subtitle: String,
+    icon: ImageVector,
+    active: Boolean,
+    accentColor: Color,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val bgTop by animateColorAsState(
+        targetValue = if (active) accentColor.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.06f),
+        animationSpec = LiquidSprings.mercury(),
+        label = "bentoBgTop"
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (active) accentColor.copy(alpha = 0.62f) else GlassBorderSubtle,
+        animationSpec = LiquidSprings.mercury(),
+        label = "bentoBorder"
+    )
+    val shape = RoundedCornerShape(22.dp)
+
+    Column(
+        modifier = modifier
+            .height(104.dp)
+            .clip(shape)
+            .background(Brush.verticalGradient(listOf(bgTop, GlassFillBottom)))
+            .border(0.85.dp, borderColor, shape)
+            .liquidPress(rippleColor = accentColor, onClick = onClick)
+            .padding(14.dp),
+        verticalArrangement = Arrangement.SpaceBetween
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(if (active) accentColor.copy(alpha = 0.25f) else Color.White.copy(alpha = 0.08f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = if (active) Color.White else TextSecondary,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(if (active) accentColor else Color.White.copy(alpha = 0.18f))
+            )
+        }
+        Column {
+            Text(
+                text = title,
+                color = TextPrimary,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = subtitle,
+                color = if (active) accentColor else TextSecondary,
+                fontSize = 11.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}

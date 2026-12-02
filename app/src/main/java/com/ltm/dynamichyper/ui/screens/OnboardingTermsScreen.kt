@@ -29,6 +29,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ltm.dynamichyper.ui.components.LiquidActionButton
+import com.ltm.dynamichyper.ui.liquid.LiquidShaderBackground
 import com.ltm.dynamichyper.ui.theme.*
 
 /**
@@ -46,14 +47,17 @@ fun OnboardingTermsScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(DarkBackground)
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .padding(20.dp),
+            .background(DarkBackground),
         contentAlignment = Alignment.Center
     ) {
+        LiquidShaderBackground()
+
         Column(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(20.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Spacer(modifier = Modifier.height(10.dp))
@@ -62,10 +66,10 @@ fun OnboardingTermsScreen(
             Box(
                 modifier = Modifier
                     .size(60.dp)
-                    .shadow(16.dp, RoundedCornerShape(20.dp), spotColor = AppleBlue.copy(alpha = 0.5f))
+                    .shadow(16.dp, RoundedCornerShape(20.dp), spotColor = OceanGlowPrimary.copy(alpha = 0.5f))
                     .clip(RoundedCornerShape(20.dp))
                     .background(
-                        Brush.linearGradient(listOf(AppleBlue, ApplePurple))
+                        Brush.linearGradient(listOf(OceanGlowPrimary, OceanGlowCyan))
                     ),
                 contentAlignment = Alignment.Center
             ) {

@@ -65,6 +65,10 @@ class PreferencesManager(private val context: Context) {
         val KEY_NOTIF_FIX_HEARTBEAT = booleanPreferencesKey("notif_fix_heartbeat")
         val KEY_NOTIF_FIX_PACKAGES = androidx.datastore.preferences.core.stringSetPreferencesKey("notif_fix_packages")
         val KEY_NOTIF_FIX_LAST_APPLIED = longPreferencesKey("notif_fix_last_applied")
+
+        // Liquid Glass 2.0 Island Options (tất cả đều bật/tắt độc lập)
+        val KEY_LIQUID_NOTIFICATION_STYLE = booleanPreferencesKey("liquid_notification_style")
+        val KEY_ANIMATED_IDLE_EXPAND = booleanPreferencesKey("animated_idle_expand")
     }
 
     val disabledPackages: Flow<Set<String>> = context.dataStore.data.map { it[KEY_DISABLED_PACKAGES] ?: emptySet() }
@@ -74,6 +78,17 @@ class PreferencesManager(private val context: Context) {
     val isNotifFixHeartbeatEnabled: Flow<Boolean> = context.dataStore.data.map { it[KEY_NOTIF_FIX_HEARTBEAT] ?: false }
     val notifFixPackages: Flow<Set<String>> = context.dataStore.data.map { it[KEY_NOTIF_FIX_PACKAGES] ?: emptySet() }
     val notifFixLastApplied: Flow<Long> = context.dataStore.data.map { it[KEY_NOTIF_FIX_LAST_APPLIED] ?: 0L }
+
+    val isLiquidNotificationStyle: Flow<Boolean> = context.dataStore.data.map { it[KEY_LIQUID_NOTIFICATION_STYLE] ?: true }
+    val isAnimatedIdleExpandEnabled: Flow<Boolean> = context.dataStore.data.map { it[KEY_ANIMATED_IDLE_EXPAND] ?: true }
+
+    suspend fun setLiquidNotificationStyle(enabled: Boolean) {
+        context.dataStore.edit { it[KEY_LIQUID_NOTIFICATION_STYLE] = enabled }
+    }
+
+    suspend fun setAnimatedIdleExpandEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[KEY_ANIMATED_IDLE_EXPAND] = enabled }
+    }
 
     suspend fun setNotifFixCoreGmsEnabled(enabled: Boolean) {
         context.dataStore.edit { it[KEY_NOTIF_FIX_CORE_GMS] = enabled }

@@ -1,79 +1,27 @@
 package com.ltm.dynamichyper.ui.screens
 
-
-import android.Manifest
-import android.content.Context
-import android.content.Intent
-import android.content.pm.ApplicationInfo
-import android.content.pm.PackageManager
-import android.graphics.Bitmap
-import android.net.Uri
-import android.os.Build
-import android.provider.Settings
-import android.widget.Toast
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.*
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.core.graphics.drawable.toBitmap
-import com.ltm.dynamichyper.feature.islands.IdleIslandManager
-import com.ltm.dynamichyper.core.FocusProtocolHelper
-import com.ltm.dynamichyper.core.OtaUpdateManager
-import com.ltm.dynamichyper.core.PermissionHelper
-import com.ltm.dynamichyper.core.ShizukuEngine
-import com.ltm.dynamichyper.core.UpdateInfo
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import com.ltm.dynamichyper.data.PreferencesManager
-import com.ltm.dynamichyper.ui.components.*
-import com.ltm.dynamichyper.ui.theme.*
-import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.haze
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-
-import com.ltm.dynamichyper.ui.screens.dashboard.OverviewTabScreen
-import com.ltm.dynamichyper.ui.screens.dashboard.FeaturesTabScreen
+import com.ltm.dynamichyper.ui.components.DashboardTab
+import com.ltm.dynamichyper.ui.liquid.LiquidGlassDock
+import com.ltm.dynamichyper.ui.liquid.LiquidShaderBackground
+import com.ltm.dynamichyper.ui.liquid.LiquidSprings
 import com.ltm.dynamichyper.ui.screens.dashboard.AppsTabScreen
+import com.ltm.dynamichyper.ui.screens.dashboard.HomeTabScreen
+import com.ltm.dynamichyper.ui.screens.dashboard.IslandsTabScreen
+import com.ltm.dynamichyper.ui.theme.DarkBackground
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
 
 @Composable
 fun DashboardScreen(
@@ -81,42 +29,51 @@ fun DashboardScreen(
     hazeState: HazeState = remember { HazeState() }
 ) {
     var currentTab by remember { mutableStateOf(DashboardTab.OVERVIEW) }
+    var touchOrigin by remember { mutableStateOf(Offset.Unspecified) }
+    var touchTriggerId by remember { mutableLongStateOf(0L) }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(DarkBackground)
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val down = event.changes.firstOrNull { it.pressed && !it.previousPressed }
+                        if (down != null) {
+                            touchOrigin = down.position
+                            touchTriggerId++
+                        }
+                    }
+                }
+            }
     ) {
-        // Lớp nền ánh sáng chất lỏng Xanh Biển làm nguồn khúc xạ cho mọi thẻ kính & bottom bar
-        OceanLiquidBackground(
+        // Nền chất lỏng đại dương AGSL GPU — làm nguồn khúc xạ (hazeSource) cho mọi thẻ kính & Dock
+        LiquidShaderBackground(
             modifier = Modifier
                 .fillMaxSize()
-                .haze(hazeState)
+                .hazeSource(state = hazeState),
+            touchOrigin = touchOrigin,
+            touchTriggerId = touchTriggerId
         )
 
-        // Nội dung của 3 màn hình chuyển đổi mượt mà với hiệu ứng giọt nước (Water Bubble Physics)
+        // 3 Tab chính chuyển đổi bằng vật lý chất lỏng (LiquidSprings.tabTransition)
         AnimatedContent(
             targetState = currentTab,
-            transitionSpec = {
-                (fadeIn(animationSpec = spring(dampingRatio = 0.68f, stiffness = 380f)) +
-                        scaleIn(initialScale = 0.95f, animationSpec = spring(dampingRatio = 0.56f, stiffness = 320f)))
-                    .togetherWith(
-                        fadeOut(animationSpec = tween(110)) +
-                                scaleOut(targetScale = 1.03f, animationSpec = tween(110))
-                    )
-            },
-            label = "waterBubbleTabTransition",
+            transitionSpec = { LiquidSprings.tabTransition() },
+            label = "liquidTabTransition",
             modifier = Modifier.fillMaxSize()
         ) { tab ->
             when (tab) {
-                DashboardTab.OVERVIEW -> OverviewTabScreen(prefs = prefs, hazeState = hazeState)
-                DashboardTab.FEATURES -> FeaturesTabScreen(prefs = prefs, hazeState = hazeState)
+                DashboardTab.OVERVIEW -> HomeTabScreen(prefs = prefs, hazeState = hazeState)
+                DashboardTab.FEATURES -> IslandsTabScreen(prefs = prefs, hazeState = hazeState)
                 DashboardTab.APPS -> AppsTabScreen(prefs = prefs, hazeState = hazeState)
             }
         }
 
-        // Thanh điều hướng đáy nổi kiểu iOS Liquid Glass với hazeChild thật + viên thuốc trượt đàn hồi
-        FloatingGlassBottomBar(
+        // Thanh điều hướng đáy nổi Kính Lỏng trong mờ thật + giọt nước trượt đàn hồi
+        LiquidGlassDock(
             currentTab = currentTab,
             onTabSelected = { currentTab = it },
             hazeState = hazeState,

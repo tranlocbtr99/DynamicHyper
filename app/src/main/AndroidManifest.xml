@@ -116,6 +116,15 @@
             android:taskAffinity=""
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
+        <!-- Animated Liquid Glass Expand Card for Idle Island (Weather / Battery / RAM) -->
+        <activity
+            android:name=".feature.islands.LiquidIslandExpandActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
         <!-- FileProvider for In-App OTA Update APK Installation -->
         <provider
             android:name="androidx.core.content.FileProvider"
