@@ -41,6 +41,7 @@ class DynamicNotificationService : NotificationListenerService() {
     private lateinit var bluetoothIslandManager: BluetoothIslandManager
     private lateinit var callIslandManager: CallIslandManager
     private lateinit var mediaIslandManager: MediaIslandManager
+    private lateinit var torchIslandManager: TorchIslandManager
 
     private val activeDynamicIslands = ConcurrentHashMap<String, Int>()
     private val keyToIslandId = ConcurrentHashMap<String, Int>()
@@ -111,6 +112,8 @@ class DynamicNotificationService : NotificationListenerService() {
         callIslandManager = CallIslandManager(this, serviceScope, prefs)
         mediaIslandManager = MediaIslandManager(this, serviceScope, prefs)
         mediaIslandManager.startListening()
+        torchIslandManager = TorchIslandManager(this, serviceScope, prefs)
+        torchIslandManager.startListening()
 
         serviceScope.launch {
             kotlinx.coroutines.flow.combine(
@@ -363,6 +366,11 @@ class DynamicNotificationService : NotificationListenerService() {
             NavigationIslandManager.hideNavIsland(this)
         }
 
+        if (RideTrackerParser.isSupportedRidePackage(sbn.packageName)) {
+            IdleIslandManager.setBlockerStatic("ride", false)
+            RideIslandManager.hideRideIsland(this)
+        }
+
         if (sbn.key == callIslandManager.getCurrentCallKey()) {
             callIslandManager.hideCallIsland()
             IdleIslandManager.setBlockerStatic("call", false)
@@ -520,6 +528,30 @@ class DynamicNotificationService : NotificationListenerService() {
         // 2. Chặn tuyệt đối thông báo dịch vụ "Bong bóng chat đang hoạt động" (Chat heads active)
         if (isChatHeadServiceStatusNotification(sbn, title, text)) {
             return
+        }
+
+        // 2b. Đảo Đặt Xe & Giao Đồ Ăn (Grab, Be, Xanh SM, ShopeeFood, Ahamove, TADA, Gojek, Lalamove)
+        if (prefs.isRideIslandEnabled.first() && RideTrackerParser.isSupportedRidePackage(sbn.packageName)) {
+            val rideState = RideTrackerParser.parseFromNotification(sbn.packageName, title, text)
+            if (rideState != null) {
+                RideIslandManager.showRideIsland(this, rideState, sbn.packageName, notif.contentIntent)
+                return
+            }
+        }
+
+        // 2c. Đảo Biến Động Số Dư Ngân Hàng (PRO — OTP vẫn đi qua luồng sao chép OTP miễn phí)
+        if (prefs.isBankIslandEnabled.first() &&
+            com.ltm.dynamichyper.billing.LicenseManager.hasAccess(
+                com.ltm.dynamichyper.billing.ProFeature.ADVANCED_ISLANDS
+            ) &&
+            com.ltm.dynamichyper.core.SmartActionsExtractor.findOtpCode("$title $text") == null
+        ) {
+            val maskBal = prefs.isMaskBankBalance.first()
+            val bankEv = BankTransactionParser.parse(sbn.packageName, title, text, maskBalance = maskBal)
+            if (bankEv != null) {
+                BankIslandManager.showBankIsland(this, bankEv, notif.contentIntent)
+                return
+            }
         }
 
         // 3. Nhận diện thông báo gắn với cửa sổ Bong bóng chat (Android Bubble FLAG_BUBBLE / bubbleMetadata / Messenger id 20000..20999)
@@ -1061,6 +1093,7 @@ class DynamicNotificationService : NotificationListenerService() {
     override fun onDestroy() {
         super.onDestroy()
         mediaIslandManager.stopListening()
+        torchIslandManager.stopListening()
         vpnIslandManager.stopListening()
         chargingIslandManager.stopListening()
         ringerIslandManager.stopListening()

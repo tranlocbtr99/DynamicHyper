@@ -109,6 +109,7 @@ class ChargingIslandManager(
                 Intent.ACTION_POWER_DISCONNECTED -> {
                     isPluggedIn = false
                     lastMilestonePercent = -1
+                    BatteryGuardManager.onUnplugged()
                     collapseToAppropriateState()
                 }
                 Intent.ACTION_BATTERY_CHANGED -> {
@@ -120,6 +121,18 @@ class ChargingIslandManager(
                     val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
                     val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
                     val percent = if (level >= 0 && scale > 0) (level * 100 / scale) else getBatteryPercentage()
+                    val tempC = intent.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) / 10.0f
+
+                    scope.launch {
+                        val guardEnabled = prefs.isBatteryGuardEnabled.first()
+                        BatteryGuardManager.evaluate(
+                            context = context,
+                            enabled = guardEnabled,
+                            isCharging = isChargingNow,
+                            batteryPct = percent,
+                            tempC = tempC
+                        )
+                    }
 
                     if (isChargingNow) {
                         val justConnected = !isPluggedIn
@@ -136,6 +149,7 @@ class ChargingIslandManager(
                     } else if (isPluggedIn || isChargingIslandShowing) {
                         isPluggedIn = false
                         lastMilestonePercent = -1
+                        BatteryGuardManager.onUnplugged()
                         collapseToAppropriateState()
                     }
                 }

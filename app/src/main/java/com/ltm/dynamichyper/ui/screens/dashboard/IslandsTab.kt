@@ -72,6 +72,11 @@ internal fun IslandsTabScreen(
     val isPaletteColor by prefs.isPaletteColorEnabled.collectAsState(initial = true)
     val isPersistentMode by prefs.isPersistentMode.collectAsState(initial = true)
     val isNavMiniMap by prefs.isNavMiniMapEnabled.collectAsState(initial = true)
+    val isRideIsland by prefs.isRideIslandEnabled.collectAsState(initial = true)
+    val isBankIsland by prefs.isBankIslandEnabled.collectAsState(initial = true)
+    val isMaskBankBalance by prefs.isMaskBankBalance.collectAsState(initial = true)
+    val isTorchIsland by prefs.isTorchIslandEnabled.collectAsState(initial = true)
+    val isBatteryGuard by prefs.isBatteryGuardEnabled.collectAsState(initial = true)
     val licenseState by com.ltm.dynamichyper.billing.LicenseManager.state.collectAsState()
     val hasPro = licenseState.isProActive
     val effectiveCallEnabled = hasPro && isCallEnabled
@@ -314,6 +319,46 @@ internal fun IslandsTabScreen(
                         )
                     }
                 }
+            )
+            HorizontalDivider(color = GlassBorderSubtle, modifier = Modifier.padding(vertical = 4.dp))
+            LiquidSettingRow(
+                title = "Đảo Đặt Xe & Giao Đồ Ăn",
+                subtitle = "Hiện biển số xe, ETA & tiến trình cho Grab, Be, Xanh SM, ShopeeFood, Ahamove, TADA",
+                checked = isRideIsland,
+                onCheckedChange = { scope.launch { prefs.setRideIslandEnabled(it) } }
+            )
+            HorizontalDivider(color = GlassBorderSubtle, modifier = Modifier.padding(vertical = 4.dp))
+            LiquidSettingRow(
+                title = "Đảo Biến Động Số Dư Ngân Hàng (PRO)",
+                subtitle = "Hiện nhanh +500k / -120k từ MB, TCB, VCB, MoMo, ZaloPay... (xử lý 100% cục bộ)",
+                checked = hasPro && isBankIsland,
+                onCheckedChange = {
+                    if (!requirePro(com.ltm.dynamichyper.billing.ProFeature.ADVANCED_ISLANDS)) return@LiquidSettingRow
+                    scope.launch { prefs.setBankIslandEnabled(it) }
+                }
+            )
+            if (hasPro && isBankIsland) {
+                HorizontalDivider(color = GlassBorderSubtle, modifier = Modifier.padding(vertical = 4.dp))
+                LiquidSettingRow(
+                    title = "Che số dư & số tài khoản",
+                    subtitle = "Tự ẩn dãy số tài khoản & số dư thật (chỉ hiện số tiền biến động)",
+                    checked = isMaskBankBalance,
+                    onCheckedChange = { scope.launch { prefs.setMaskBankBalance(it) } }
+                )
+            }
+            HorizontalDivider(color = GlassBorderSubtle, modifier = Modifier.padding(vertical = 4.dp))
+            LiquidSettingRow(
+                title = "Đảo Đèn Pin (Chạm tắt nhanh)",
+                subtitle = "Hiện biểu tượng Đèn pin trên Đảo khi bật, chạm Tắt đèn ngay (không cần quyền Camera)",
+                checked = isTorchIsland,
+                onCheckedChange = { scope.launch { prefs.setTorchIslandEnabled(it) } }
+            )
+            HorizontalDivider(color = GlassBorderSubtle, modifier = Modifier.padding(vertical = 4.dp))
+            LiquidSettingRow(
+                title = "Cảnh báo Pin đầy & Quá nhiệt",
+                subtitle = "Nhắc rút sạc khi đạt 100% và cảnh báo khi máy nóng ≥ 42°C",
+                checked = isBatteryGuard,
+                onCheckedChange = { scope.launch { prefs.setBatteryGuardEnabled(it) } }
             )
             HorizontalDivider(color = GlassBorderSubtle, modifier = Modifier.padding(vertical = 4.dp))
             LiquidSettingRow(

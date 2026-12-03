@@ -228,6 +228,7 @@ private fun UniversalLiquidExpandContainer(
                         LiquidIslandStateBus.IslandKind.MEDIA -> FullBleedMediaScene(snap, onDismiss = { dismissSmooth() })
                         LiquidIslandStateBus.IslandKind.NOTIFICATION -> FullBleedNotificationScene(snap, onDismiss = { dismissSmooth() })
                         LiquidIslandStateBus.IslandKind.NAVIGATION -> FullBleedNavigationScene(snap, onDismiss = { dismissSmooth() })
+                        LiquidIslandStateBus.IslandKind.RIDE -> FullBleedRideScene(snap, onDismiss = { dismissSmooth() })
                         LiquidIslandStateBus.IslandKind.CALL -> FullBleedCallScene(snap, onDismiss = { dismissSmooth() })
                         else -> FullBleedSystemStatusScene(snap, onOpenApp = onOpenApp)
                     }

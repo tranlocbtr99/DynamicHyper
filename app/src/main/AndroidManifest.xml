@@ -140,6 +140,14 @@
             android:name=".service.MarkReadProxyReceiver"
             android:exported="false" />
 
+        <receiver
+            android:name=".feature.islands.TorchToggleReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".feature.islands.BatteryGuardDismissReceiver"
+            android:exported="false" />
+
         <!-- Quick Settings Tile ("Đảo Chờ") trên Thanh công cụ / Trung tâm điều khiển -->
         <service
             android:name=".service.IdleIslandTileService"

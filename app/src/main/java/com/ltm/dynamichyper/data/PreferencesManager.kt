@@ -70,6 +70,11 @@ class PreferencesManager(private val context: Context) {
         val KEY_LIQUID_NOTIFICATION_STYLE = booleanPreferencesKey("liquid_notification_style")
         val KEY_ANIMATED_IDLE_EXPAND = booleanPreferencesKey("animated_idle_expand")
         val KEY_NAV_MINIMAP_ENABLED = booleanPreferencesKey("nav_minimap_enabled")
+        val KEY_RIDE_ISLAND_ENABLED = booleanPreferencesKey("ride_island_enabled")
+        val KEY_BANK_ISLAND_ENABLED = booleanPreferencesKey("bank_island_enabled")
+        val KEY_MASK_BANK_BALANCE = booleanPreferencesKey("mask_bank_balance")
+        val KEY_TORCH_ISLAND_ENABLED = booleanPreferencesKey("torch_island_enabled")
+        val KEY_BATTERY_GUARD_ENABLED = booleanPreferencesKey("battery_guard_enabled")
 
         // DynamicHyper PRO Billing & Ed25519 Signed License
         val KEY_LICENSE_TOKEN = stringPreferencesKey("license_signed_token")
@@ -87,6 +92,11 @@ class PreferencesManager(private val context: Context) {
     val isLiquidNotificationStyle: Flow<Boolean> = context.dataStore.data.map { it[KEY_LIQUID_NOTIFICATION_STYLE] ?: true }
     val isAnimatedIdleExpandEnabled: Flow<Boolean> = context.dataStore.data.map { it[KEY_ANIMATED_IDLE_EXPAND] ?: true }
     val isNavMiniMapEnabled: Flow<Boolean> = context.dataStore.data.map { it[KEY_NAV_MINIMAP_ENABLED] ?: true }
+    val isRideIslandEnabled: Flow<Boolean> = context.dataStore.data.map { it[KEY_RIDE_ISLAND_ENABLED] ?: true }
+    val isBankIslandEnabled: Flow<Boolean> = context.dataStore.data.map { it[KEY_BANK_ISLAND_ENABLED] ?: true }
+    val isMaskBankBalance: Flow<Boolean> = context.dataStore.data.map { it[KEY_MASK_BANK_BALANCE] ?: true }
+    val isTorchIslandEnabled: Flow<Boolean> = context.dataStore.data.map { it[KEY_TORCH_ISLAND_ENABLED] ?: true }
+    val isBatteryGuardEnabled: Flow<Boolean> = context.dataStore.data.map { it[KEY_BATTERY_GUARD_ENABLED] ?: true }
 
     val licenseToken: Flow<String> = context.dataStore.data.map { it[KEY_LICENSE_TOKEN] ?: "" }
     val lastTrustedTime: Flow<Long> = context.dataStore.data.map { it[KEY_LAST_TRUSTED_TIME] ?: 0L }
@@ -112,6 +122,26 @@ class PreferencesManager(private val context: Context) {
 
     suspend fun setNavMiniMapEnabled(enabled: Boolean) {
         context.dataStore.edit { it[KEY_NAV_MINIMAP_ENABLED] = enabled }
+    }
+
+    suspend fun setRideIslandEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[KEY_RIDE_ISLAND_ENABLED] = enabled }
+    }
+
+    suspend fun setBankIslandEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[KEY_BANK_ISLAND_ENABLED] = enabled }
+    }
+
+    suspend fun setMaskBankBalance(enabled: Boolean) {
+        context.dataStore.edit { it[KEY_MASK_BANK_BALANCE] = enabled }
+    }
+
+    suspend fun setTorchIslandEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[KEY_TORCH_ISLAND_ENABLED] = enabled }
+    }
+
+    suspend fun setBatteryGuardEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[KEY_BATTERY_GUARD_ENABLED] = enabled }
     }
 
     suspend fun setNotifFixCoreGmsEnabled(enabled: Boolean) {

@@ -1724,3 +1724,144 @@ fun FullBleedNavigationScene(
         }
     }
 }
+
+/**
+ * Thẻ bung Đặt Xe & Giao Đồ Ăn Kính Lỏng 3.0 (Grab, Be, Xanh SM, ShopeeFood, Ahamove, TADA):
+ * Hiển thị hãng, biển số xe, giai đoạn chuyến đi, thanh tiến trình phát sáng và nút mở ứng dụng.
+ */
+@Composable
+fun FullBleedRideScene(
+    snapshot: LiquidIslandStateBus.IslandSnapshot,
+    tiltX: Float = 0f,
+    touchPos: Offset = Offset.Unspecified,
+    touchTriggerId: Long = 0L,
+    onDismiss: () -> Unit
+) {
+    val accent = parseAccentColor(snapshot.accentHex, Color(0xFF00B14F))
+    val progress = (snapshot.percent.coerceIn(5, 100)) / 100f
+
+    Box(modifier = Modifier.fillMaxWidth().height(148.dp)) {
+        LiquidCardAgslBackdrop(
+            baseColor = Color(0xFF071624),
+            accentA = accent,
+            accentB = OceanGlowCyan,
+            tiltX = tiltX,
+            touchPos = touchPos,
+            touchTriggerId = touchTriggerId
+        )
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 16.dp, vertical = 13.dp),
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(42.dp)
+                        .clip(CircleShape)
+                        .background(accent.copy(alpha = 0.25f))
+                        .border(0.8.dp, Color.White.copy(alpha = 0.36f), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    val bmp = snapshot.artwork
+                    if (bmp != null) {
+                        Image(bitmap = bmp.asImageBitmap(), contentDescription = null, modifier = Modifier.size(34.dp).clip(CircleShape))
+                    } else {
+                        Icon(Icons.Default.DirectionsCar, null, tint = Color.White, modifier = Modifier.size(20.dp))
+                    }
+                }
+                Spacer(modifier = Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = snapshot.title.ifBlank { "Đang theo dõi chuyến" },
+                        color = Color.White,
+                        fontSize = 14.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = snapshot.subtitle,
+                        color = Color.White.copy(alpha = 0.78f),
+                        fontSize = 11.5.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (snapshot.badgeText.isNotBlank()) {
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(accent.copy(alpha = 0.28f))
+                            .border(0.7.dp, Color.White.copy(alpha = 0.32f), CircleShape)
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                    ) {
+                        Text(snapshot.badgeText, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+
+            // Thanh tiến trình hành trình kính lỏng
+            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(6.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.14f))
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(progress)
+                            .fillMaxHeight()
+                            .clip(CircleShape)
+                            .background(Brush.horizontalGradient(listOf(accent, OceanGlowCyan)))
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = snapshot.etaText.ifBlank { "Đang cập nhật" },
+                        color = Color.White.copy(alpha = 0.75f),
+                        fontSize = 11.sp
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (snapshot.contentIntent != null) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(accent.copy(alpha = 0.30f))
+                                    .border(0.7.dp, Color.White.copy(alpha = 0.32f), CircleShape)
+                                    .liquidPress(rippleColor = accent, onClick = {
+                                        try { snapshot.contentIntent.send() } catch (_: Exception) {}
+                                        onDismiss()
+                                    })
+                                    .padding(horizontal = 11.dp, vertical = 5.dp)
+                            ) {
+                                Text("Mở ${snapshot.tierName.ifBlank { "App" }}", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.14f))
+                                .border(0.65.dp, Color.White.copy(alpha = 0.25f), CircleShape)
+                                .liquidPress(onClick = onDismiss)
+                                .padding(horizontal = 10.dp, vertical = 5.dp)
+                        ) {
+                            Text("Đóng", color = Color.White, fontSize = 11.sp)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

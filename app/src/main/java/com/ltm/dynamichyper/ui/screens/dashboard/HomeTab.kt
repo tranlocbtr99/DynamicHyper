@@ -376,18 +376,65 @@ internal fun HomeTabScreen(
                 }
 
                 if (isAllReady) {
+                    var showDemoSheet by remember { mutableStateOf(false) }
+                    if (showDemoSheet) {
+                        DemoScenarioPickerDialog(
+                            onDismiss = { showDemoSheet = false },
+                            onTestStandard = {
+                                FocusProtocolHelper.sendVisualTestIsland(context)
+                                if (isIdleEnabled) {
+                                    IdleIslandManager.showIdleIsland(context, idleWidth, idleStyle, force = true)
+                                }
+                                Toast.makeText(context, "Đã bắn Đảo Test tiêu chuẩn!", Toast.LENGTH_SHORT).show()
+                            },
+                            onTestRideGrab = {
+                                val st = com.ltm.dynamichyper.feature.islands.RideTrackerParser.parseFromNotification(
+                                    "com.grabtaxi.passenger",
+                                    "GrabCar · 29H-682.19",
+                                    "Còn 3 phút · Tài xế đang đến điểm đón (450m)"
+                                )
+                                if (st != null) {
+                                    com.ltm.dynamichyper.feature.islands.RideIslandManager.showRideIsland(context, st, "com.grabtaxi.passenger")
+                                }
+                            },
+                            onTestRideXanhSm = {
+                                val st = com.ltm.dynamichyper.feature.islands.RideTrackerParser.parseFromNotification(
+                                    "vn.gsm.customer",
+                                    "Xanh SM · 51K-999.88",
+                                    "Còn 2 phút · Xe đang tới đón bạn"
+                                )
+                                if (st != null) {
+                                    com.ltm.dynamichyper.feature.islands.RideIslandManager.showRideIsland(context, st, "vn.gsm.customer")
+                                }
+                            },
+                            onTestBankTx = {
+                                val ev = com.ltm.dynamichyper.feature.islands.BankTransactionParser.parse(
+                                    "com.mbmobile",
+                                    "MB Bank",
+                                    "TK 079079189999 GD +500,000VND lúc 14:55 Số dư: 12,500,000VND",
+                                    maskBalance = true
+                                )
+                                if (ev != null) {
+                                    com.ltm.dynamichyper.feature.islands.BankIslandManager.showBankIsland(context, ev)
+                                }
+                            },
+                            onTestThermalGuard = {
+                                com.ltm.dynamichyper.feature.islands.BatteryGuardManager.showGuardIsland(
+                                    context = context,
+                                    title = "Cảnh báo quá nhiệt · 43.2°C",
+                                    content = "Pin 86% đang nóng vượt 42°C — nên giảm tải hoặc tháo ốp",
+                                    pill = "43.2°C",
+                                    accentHex = "#FF3B30"
+                                )
+                            }
+                        )
+                    }
                     LiquidActionPill(
                         text = "Test Đảo",
                         icon = Icons.Default.PlayArrow,
                         active = true,
                         accentColor = OceanGlowPrimary,
-                        onClick = {
-                            FocusProtocolHelper.sendVisualTestIsland(context)
-                            if (isIdleEnabled) {
-                                IdleIslandManager.showIdleIsland(context, idleWidth, idleStyle, force = true)
-                            }
-                            Toast.makeText(context, "Đã bắn Đảo Test lên nốt ruồi!", Toast.LENGTH_SHORT).show()
-                        }
+                        onClick = { showDemoSheet = true }
                     )
                 } else {
                     LiquidActionPill(
@@ -1052,6 +1099,81 @@ private fun InteractiveLiveIslandPreview(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun DemoScenarioPickerDialog(
+    onDismiss: () -> Unit,
+    onTestStandard: () -> Unit,
+    onTestRideGrab: () -> Unit,
+    onTestRideXanhSm: () -> Unit,
+    onTestBankTx: () -> Unit,
+    onTestThermalGuard: () -> Unit
+) {
+    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(26.dp))
+                .background(Color(0xEE081529))
+                .border(0.8.dp, Color.White.copy(alpha = 0.28f), RoundedCornerShape(26.dp))
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = "Test Đảo Đa Kịch Bản",
+                color = Color.White,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = "Chọn nhanh một sự kiện thực tế để bắn lên nốt ruồi kiểm tra ngay",
+                color = TextSecondary,
+                fontSize = 11.5.sp
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            LiquidActionPill(
+                text = "Đảo Test Tiêu Chuẩn",
+                icon = Icons.Default.PlayArrow,
+                active = true,
+                accentColor = OceanGlowPrimary,
+                modifier = Modifier.fillMaxWidth(),
+                onClick = { onDismiss(); onTestStandard() }
+            )
+            LiquidActionPill(
+                text = "Đặt xe GrabCar · 29H-682.19 (3p)",
+                icon = Icons.Default.DirectionsCar,
+                active = false,
+                accentColor = AppleGreen,
+                modifier = Modifier.fillMaxWidth(),
+                onClick = { onDismiss(); onTestRideGrab() }
+            )
+            LiquidActionPill(
+                text = "Đặt xe Xanh SM · 51K-999.88 (2p)",
+                icon = Icons.Default.ElectricCar,
+                active = false,
+                accentColor = OceanGlowCyan,
+                modifier = Modifier.fillMaxWidth(),
+                onClick = { onDismiss(); onTestRideXanhSm() }
+            )
+            LiquidActionPill(
+                text = "Biến động số dư (+500k · MB Bank)",
+                icon = Icons.Default.AccountBalanceWallet,
+                active = false,
+                accentColor = AppleGreen,
+                modifier = Modifier.fillMaxWidth(),
+                onClick = { onDismiss(); onTestBankTx() }
+            )
+            LiquidActionPill(
+                text = "Cảnh báo Quá nhiệt (43.2°C)",
+                icon = Icons.Default.Warning,
+                active = false,
+                accentColor = CoralRed,
+                modifier = Modifier.fillMaxWidth(),
+                onClick = { onDismiss(); onTestThermalGuard() }
+            )
         }
     }
 }
