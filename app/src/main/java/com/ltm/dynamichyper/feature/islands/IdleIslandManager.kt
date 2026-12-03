@@ -385,28 +385,24 @@ class IdleIslandManager(
                 })
             }
 
-            // Luôn cung cấp imageTextInfoRight hợp lệ để cân xứng 2 bên nốt ruồi và chống fallback
+            // Chỉ gắn imageTextInfoRight khi thực sự có chữ hoặc padding bên phải; KHÔNG gắn picInfo ẩn để tránh thừa 24dp bên phải
             val rightTitle = when {
                 pillRightText.isNotBlank() -> pillRightText
                 isMinimal -> sidePad
                 else -> ""
             }
-            val rightInfo = JSONObject().apply {
-                put("type", 1)
-                put("picInfo", JSONObject().apply {
-                    put("type", 1)
-                    put("pic", "miui.focus.pic_$PIC_HIDDEN")
-                })
-                put("textInfo", JSONObject().apply {
-                    put("title", rightTitle)
-                    put("content", "")
-                    put("showHighlightColor", pillRightText.isNotBlank())
-                })
-            }
-
             val bigIslandArea = JSONObject().apply {
                 put("imageTextInfoLeft", leftInfo)
-                put("imageTextInfoRight", rightInfo)
+                if (rightTitle.isNotEmpty()) {
+                    put("imageTextInfoRight", JSONObject().apply {
+                        put("type", 1)
+                        put("textInfo", JSONObject().apply {
+                            put("title", rightTitle)
+                            put("content", "")
+                            put("showHighlightColor", pillRightText.isNotBlank())
+                        })
+                    })
+                }
             }
 
             val paramIsland = JSONObject().apply {
