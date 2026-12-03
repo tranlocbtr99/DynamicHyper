@@ -236,6 +236,69 @@ object PermissionHelper {
     }
 
     /**
+     * Như [setMiuiFloatingNotificationEnabled] nhưng đọc lại app-op để xác nhận kết quả.
+     * - Thiếu Shizuku hoặc lệnh set thất bại -> false.
+     * - Set xong nhưng không đọc lại được (ROM lạ, parse lỗi) -> true, giữ nguyên hành vi cũ
+     *   để không chặn oan người dùng.
+     */
+    fun setMiuiFloatingNotificationEnabledVerified(packageName: String, enabled: Boolean): Boolean {
+        return try {
+            if (!setMiuiFloatingNotificationEnabled(packageName, enabled)) return false
+            val actual = readMiuiOpModeForPackage(packageName, OP_MIUI_FLOAT_NOTIFICATION)
+            actual == null || actual == enabled
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    /**
+     * Đọc trạng thái app-op MIUI của MỘT package bất kỳ qua Shizuku.
+     * Trả về true = allow, false = ignore; null = không đọc được (không kết luận).
+     */
+    fun readMiuiOpModeForPackage(packageName: String, opCode: Int = OP_MIUI_FLOAT_NOTIFICATION): Boolean? {
+        return try {
+            if (!ShizukuEngine.hasShizukuPermission()) return null
+            val (exit, output) = ShizukuEngine.execCommand("cmd appops get $packageName $opCode")
+            if (exit != 0 || output.isBlank()) return null
+            val lower = output.lowercase()
+            when {
+                Regex("\\b(ignore|deny|errored)\\b").containsMatchIn(lower) -> false
+                Regex("\\ballow\\b").containsMatchIn(lower) -> true
+                else -> null
+            }
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    /**
+     * Mở thẳng trang "Thông báo nổi" (Floating notifications) của HyperOS/MIUI cho 1 app.
+     * Thử lần lượt intent MIUI -> trang thông báo chuẩn -> thông tin ứng dụng.
+     */
+    fun openFloatingNotificationSettings(context: Context, packageName: String) {
+        val intents = listOf(
+            Intent("miui.intent.action.APP_NOTIFICATION_SETTINGS").apply {
+                putExtra("extra_pkgname", packageName)
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK
+            },
+            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK
+            },
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                data = Uri.parse("package:$packageName")
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK
+            }
+        )
+        for (intent in intents) {
+            try {
+                context.startActivity(intent)
+                return
+            } catch (_: Exception) {}
+        }
+    }
+
+    /**
      * Mở trực tiếp trang cài đặt thông báo của ứng dụng để bật/tắt thủ công
      */
     fun openAppNotificationSettings(context: Context, packageName: String = context.packageName) {

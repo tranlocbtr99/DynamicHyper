@@ -1,6 +1,14 @@
 package com.ltm.dynamichyper.feature.weather
 
+import android.Manifest
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.pm.PackageManager
+import android.location.Geocoder
+import android.location.Location
+import android.location.LocationManager
 import android.util.Log
+import androidx.core.content.ContextCompat
 import com.google.gson.JsonParser
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -9,7 +17,16 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.URLEncoder
+import java.util.Locale
 import kotlin.math.roundToInt
+
+data class WeatherLocationOption(
+    val name: String,
+    val admin: String,
+    val lat: Double,
+    val lon: Double
+)
 
 data class LiveWeatherData(
     val temp: Int = 28,
@@ -26,11 +43,126 @@ data class LiveWeatherData(
 
 object WeatherManager {
     private const val TAG = "DynamicHyper_Weather"
+    private const val PREF_NAME = "dh_weather_loc"
+    private const val KEY_MODE = "loc_mode"
+    private const val KEY_LAT = "custom_lat"
+    private const val KEY_LON = "custom_lon"
+    private const val KEY_CITY = "custom_city"
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+
+    @Volatile
+    private var appContext: Context? = null
 
     @Volatile
     var currentData = LiveWeatherData()
         private set
+
+    fun bindContext(context: Context) {
+        if (appContext == null) {
+            appContext = context.applicationContext
+        }
+    }
+
+    fun isCustomLocation(context: Context): Boolean {
+        val sp = context.applicationContext.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+        return sp.getString(KEY_MODE, "auto") == "custom"
+    }
+
+    fun getLocationLabel(context: Context): String {
+        val sp = context.applicationContext.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+        return if (sp.getString(KEY_MODE, "auto") == "custom") {
+            sp.getString(KEY_CITY, null)?.takeIf { it.isNotBlank() } ?: "Vị trí tùy chọn"
+        } else {
+            "Vị trí hiện tại (Tự động)"
+        }
+    }
+
+    suspend fun setAutoLocation(context: Context): LiveWeatherData {
+        bindContext(context)
+        context.applicationContext.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_MODE, "auto")
+            .apply()
+        lastFetchTime = 0L
+        lastFailedTime = 0L
+        return fetchWeatherDirect(context)
+    }
+
+    suspend fun setCustomLocation(context: Context, lat: Double, lon: Double, city: String): LiveWeatherData {
+        bindContext(context)
+        context.applicationContext.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_MODE, "custom")
+            .putString(KEY_LAT, lat.toString())
+            .putString(KEY_LON, lon.toString())
+            .putString(KEY_CITY, city)
+            .apply()
+        lastFetchTime = 0L
+        lastFailedTime = 0L
+        return fetchWeatherDirect(context)
+    }
+
+    suspend fun searchCities(query: String): List<WeatherLocationOption> = withContext(Dispatchers.IO) {
+        val q = query.trim()
+        if (q.length < 2) return@withContext emptyList()
+        var conn: HttpURLConnection? = null
+        try {
+            val encoded = URLEncoder.encode(q, "UTF-8")
+            val url = "https://geocoding-api.open-meteo.com/v1/search?name=$encoded&count=6&language=vi&format=json"
+            conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 5000
+                readTimeout = 5000
+            }
+            if (conn.responseCode != 200) return@withContext emptyList()
+            val body = conn.inputStream.bufferedReader().use { it.readText() }
+            val results = JsonParser.parseString(body).asJsonObject.getAsJsonArray("results") ?: return@withContext emptyList()
+            results.mapNotNull { el ->
+                val obj = el.asJsonObject
+                val name = obj.get("name")?.asString ?: return@mapNotNull null
+                val lat = obj.get("latitude")?.asDouble ?: return@mapNotNull null
+                val lon = obj.get("longitude")?.asDouble ?: return@mapNotNull null
+                val admin1 = obj.get("admin1")?.asString ?: ""
+                val country = obj.get("country")?.asString ?: ""
+                val admin = listOf(admin1, country).filter { it.isNotBlank() }.joinToString(", ")
+                WeatherLocationOption(name = name, admin = admin, lat = lat, lon = lon)
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "City search failed: ${e.message}")
+            emptyList()
+        } finally {
+            conn?.disconnect()
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun resolveDeviceGpsLocation(context: Context): Triple<Double, Double, String?>? {
+        val hasFine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        val hasCoarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        if (!hasFine && !hasCoarse) return null
+
+        val lm = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return null
+        val providers = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER, LocationManager.PASSIVE_PROVIDER)
+        var best: Location? = null
+        for (p in providers) {
+            try {
+                if (!lm.isProviderEnabled(p)) continue
+                val loc = lm.getLastKnownLocation(p) ?: continue
+                if (best == null || loc.time > best.time) best = loc
+            } catch (_: Throwable) {}
+        }
+        val loc = best ?: return null
+        val city = try {
+            @Suppress("DEPRECATION")
+            val addrs = Geocoder(context, Locale("vi", "VN")).getFromLocation(loc.latitude, loc.longitude, 1)
+            val a = addrs?.firstOrNull()
+            a?.subAdminArea?.takeIf { it.isNotBlank() }
+                ?: a?.locality?.takeIf { it.isNotBlank() }
+                ?: a?.adminArea?.takeIf { it.isNotBlank() }
+        } catch (_: Throwable) {
+            null
+        }
+        return Triple(loc.latitude, loc.longitude, city)
+    }
 
     @Volatile
     private var lastFetchTime = 0L
@@ -63,20 +195,45 @@ object WeatherManager {
         }
     }
 
-    suspend fun fetchWeatherDirect(): LiveWeatherData = withContext(Dispatchers.IO) {
+    suspend fun fetchWeatherDirect(context: Context? = appContext): LiveWeatherData = withContext(Dispatchers.IO) {
+        if (context != null) bindContext(context)
         try {
             var lat = 10.822
             var lon = 106.6257
             var detectedCity = "TP. Hồ Chí Minh"
+            var resolved = false
 
-            // 1. Lấy tọa độ tương đối qua IP bằng HTTPS (Android 9+ chặn hoàn toàn HTTP cleartext!)
-            var ipResolved = false
+            val ctx = context ?: appContext
+            if (ctx != null && isCustomLocation(ctx)) {
+                val sp = ctx.applicationContext.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+                val cLat = sp.getString(KEY_LAT, null)?.toDoubleOrNull()
+                val cLon = sp.getString(KEY_LON, null)?.toDoubleOrNull()
+                val cCity = sp.getString(KEY_CITY, null)
+                if (cLat != null && cLon != null) {
+                    lat = cLat
+                    lon = cLon
+                    if (!cCity.isNullOrBlank()) detectedCity = cCity
+                    resolved = true
+                }
+            }
+
+            if (!resolved && ctx != null) {
+                val gps = resolveDeviceGpsLocation(ctx)
+                if (gps != null) {
+                    lat = gps.first
+                    lon = gps.second
+                    if (!gps.third.isNullOrBlank()) detectedCity = gps.third!!
+                    resolved = true
+                }
+            }
+
+            // 1. Fallback lấy tọa độ tương đối qua IP bằng HTTPS nếu chưa có GPS / không chọn vị trí tùy chọn
             val ipEndpoints = listOf(
                 "https://ipwho.is/",
                 "https://get.geojs.io/v1/ip/geo.json"
             )
             for (endpoint in ipEndpoints) {
-                if (ipResolved) break
+                if (resolved) break
                 var ipConn: HttpURLConnection? = null
                 try {
                     ipConn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
@@ -94,7 +251,7 @@ object WeatherManager {
                         if (latVal != null && lonVal != null) {
                             lat = latVal
                             lon = lonVal
-                            ipResolved = true
+                            resolved = true
                         }
                         val cityStr = json.get("city")?.asString?.takeIf { it.isNotBlank() }
                             ?: json.get("region")?.asString?.takeIf { it.isNotBlank() }

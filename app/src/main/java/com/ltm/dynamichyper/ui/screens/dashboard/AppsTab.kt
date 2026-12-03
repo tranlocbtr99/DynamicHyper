@@ -78,6 +78,7 @@ internal fun AppsTabScreen(
     var isRunningBatchFix by remember { mutableStateOf(false) }
     var pushHealth by remember { mutableStateOf<NotificationFixEngine.PushHealthReport?>(null) }
     var showPaywall by remember { mutableStateOf(false) }
+    var pendingFloatingPackages by remember { mutableStateOf<Set<String>>(emptySet()) }
 
     if (showPaywall) {
         com.ltm.dynamichyper.ui.screens.PaywallDialog(
@@ -540,7 +541,7 @@ internal fun AppsTabScreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 contentPadding = PaddingValues(top = 6.dp, bottom = 112.dp)
             ) {
-                items(items = filteredApps, key = { it.packageName }) { app ->
+                items(items = filteredApps, key = { it.packageName }, contentType = { "app_item" }) { app ->
                     val isAppAllowed = prefs.isPackageAllowed(app.packageName, disabledPackages)
                     val isFloatingDisabled = disabledFloatingPackages.contains(app.packageName)
                     val isNotifFixed = fixedNotifPackages.contains(app.packageName)
@@ -580,17 +581,23 @@ internal fun AppsTabScreen(
                             }
                         },
                         onToggleFloatingNotification = {
+                            if (pendingFloatingPackages.contains(app.packageName)) return@AppManagementItemCard
                             val willDisable = !isFloatingDisabled
+                            pendingFloatingPackages = pendingFloatingPackages + app.packageName
                             scope.launch {
-                                val success = withContext(Dispatchers.IO) {
-                                    PermissionHelper.setMiuiFloatingNotificationEnabled(app.packageName, !willDisable)
-                                }
-                                if (success) {
-                                    prefs.setAppFloatingDisabled(app.packageName, willDisable)
-                                    Toast.makeText(context, "Đã ${if (willDisable) "tắt" else "bật lại"} nổi gốc của ${app.name}", Toast.LENGTH_SHORT).show()
-                                } else {
-                                    PermissionHelper.openAppNotificationSettings(context, app.packageName)
-                                    Toast.makeText(context, "Mở cài đặt 'Thông báo nổi' cho ${app.name}", Toast.LENGTH_LONG).show()
+                                try {
+                                    val success = withContext(Dispatchers.IO) {
+                                        PermissionHelper.setMiuiFloatingNotificationEnabledVerified(app.packageName, !willDisable)
+                                    }
+                                    if (success) {
+                                        prefs.setAppFloatingDisabled(app.packageName, willDisable)
+                                        Toast.makeText(context, "Đã ${if (willDisable) "tắt" else "bật lại"} nổi gốc của ${app.name}", Toast.LENGTH_SHORT).show()
+                                    } else {
+                                        PermissionHelper.openFloatingNotificationSettings(context, app.packageName)
+                                        Toast.makeText(context, "Chưa bật Shizuku — hãy tự tắt 'Thông báo nổi' trong Cài đặt vừa mở", Toast.LENGTH_LONG).show()
+                                    }
+                                } finally {
+                                    pendingFloatingPackages = pendingFloatingPackages - app.packageName
                                 }
                             }
                         }
@@ -698,20 +705,26 @@ fun AppManagementItemCard(
     }
 }
 
+private object AppIconCache {
+    val lru = android.util.LruCache<String, ImageBitmap>(180)
+}
+
 @Composable
 fun AppIconRenderer(
     packageName: String,
     pm: PackageManager,
     modifier: Modifier = Modifier
 ) {
-    var iconBitmap by remember(packageName) { mutableStateOf<ImageBitmap?>(null) }
+    var iconBitmap by remember(packageName) { mutableStateOf(AppIconCache.lru.get(packageName)) }
 
     LaunchedEffect(packageName) {
+        if (iconBitmap != null) return@LaunchedEffect
         withContext(Dispatchers.IO) {
             try {
                 val drawable = pm.getApplicationIcon(packageName)
                 val bmp = drawable.toBitmap(width = 84, height = 84, config = Bitmap.Config.ARGB_8888)
                 val imgBmp = bmp.asImageBitmap()
+                AppIconCache.lru.put(packageName, imgBmp)
                 withContext(Dispatchers.Main) { iconBitmap = imgBmp }
             } catch (_: Exception) {}
         }

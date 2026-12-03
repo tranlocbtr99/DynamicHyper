@@ -101,9 +101,9 @@ data class PlansResponse(
     companion object {
         fun defaultPlans(): List<PricingPlan> = listOf(
             PricingPlan("MONTHLY", "Gói 1 Tháng", "30 ngày mở khóa toàn bộ PRO", 5000, 30, null),
-            PricingPlan("QUARTERLY", "Gói 3 Tháng", "90 ngày mở khóa toàn bộ PRO", 19000, 90, null),
-            PricingPlan("YEARLY", "Gói 1 Năm", "365 ngày · Chỉ ~3.200đ/tháng", 39000, 365, "Tiết kiệm"),
-            PricingPlan("LIFETIME", "Gói Trọn Đời", "Thanh toán 1 lần · Dùng vĩnh viễn", 69000, null, "Phổ biến nhất")
+            PricingPlan("QUARTERLY", "Gói 3 Tháng", "90 ngày · Chỉ 4.000đ/tháng", 12000, 90, null),
+            PricingPlan("YEARLY", "Gói 1 Năm", "365 ngày · Chỉ 3.000đ/tháng", 36000, 365, "Tiết kiệm"),
+            PricingPlan("LIFETIME", "Gói Trọn Đời", "Thanh toán 1 lần · Dùng vĩnh viễn", 49000, null, "Phổ biến nhất")
         )
     }
 }

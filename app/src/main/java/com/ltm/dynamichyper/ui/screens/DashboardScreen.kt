@@ -1,6 +1,7 @@
 package com.ltm.dynamichyper.ui.screens
 
-import androidx.compose.animation.AnimatedContent
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -29,6 +30,14 @@ fun DashboardScreen(
     hazeState: HazeState = remember { HazeState() }
 ) {
     var currentTab by remember { mutableStateOf(DashboardTab.OVERVIEW) }
+    val tabs = remember { DashboardTab.entries }
+    val pagerState = rememberPagerState(initialPage = tabs.indexOf(currentTab)) { tabs.size }
+    LaunchedEffect(currentTab) {
+        val targetPage = tabs.indexOf(currentTab)
+        if (targetPage >= 0 && pagerState.currentPage != targetPage) {
+            pagerState.animateScrollToPage(targetPage)
+        }
+    }
     var touchOrigin by remember { mutableStateOf(Offset.Unspecified) }
     var touchTriggerId by remember { mutableLongStateOf(0L) }
 
@@ -58,14 +67,14 @@ fun DashboardScreen(
             touchTriggerId = touchTriggerId
         )
 
-        // 3 Tab chính chuyển đổi bằng vật lý chất lỏng (LiquidSprings.tabTransition)
-        AnimatedContent(
-            targetState = currentTab,
-            transitionSpec = { LiquidSprings.tabTransition() },
-            label = "liquidTabTransition",
+        // 3 Tab chính giữ nguyên trong HorizontalPager (không hủy cây Compose khi chuyển tab)
+        HorizontalPager(
+            state = pagerState,
+            userScrollEnabled = false,
+            beyondViewportPageCount = 2,
             modifier = Modifier.fillMaxSize()
-        ) { tab ->
-            when (tab) {
+        ) { page ->
+            when (tabs[page]) {
                 DashboardTab.OVERVIEW -> HomeTabScreen(prefs = prefs, hazeState = hazeState)
                 DashboardTab.FEATURES -> IslandsTabScreen(prefs = prefs, hazeState = hazeState)
                 DashboardTab.APPS -> AppsTabScreen(prefs = prefs, hazeState = hazeState)

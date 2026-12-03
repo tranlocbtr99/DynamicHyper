@@ -16,9 +16,9 @@
     "TRIAL_DAYS": "3",
     "MAX_DEVICES": "1",
     "PRICE_MONTHLY": "5000",
-    "PRICE_QUARTERLY": "19000",
-    "PRICE_YEARLY": "39000",
-    "PRICE_LIFETIME": "69000"
+    "PRICE_QUARTERLY": "12000",
+    "PRICE_YEARLY": "36000",
+    "PRICE_LIFETIME": "49000"
   },
   "d1_databases": [
     {

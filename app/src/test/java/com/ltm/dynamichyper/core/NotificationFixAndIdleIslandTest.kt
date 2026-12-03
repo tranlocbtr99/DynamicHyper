@@ -14,9 +14,10 @@ class NotificationFixAndIdleIslandTest {
     fun minimalSidePad_isCompactAndBounded() {
         assertEquals("", IdleIslandManager.computeMinimalSidePad(2))
         assertEquals("", IdleIslandManager.computeMinimalSidePad(4))
-        assertEquals("\u2009", IdleIslandManager.computeMinimalSidePad(10))
-        assertEquals("\u2009\u2009\u2009\u2009", IdleIslandManager.computeMinimalSidePad(20))
-        assertEquals(4, IdleIslandManager.computeMinimalSidePad(99).length)
+        assertEquals("\u2800".repeat(5), IdleIslandManager.computeMinimalSidePad(6))
+        assertEquals("\u2800".repeat(6), IdleIslandManager.computeMinimalSidePad(10))
+        assertEquals("\u2800".repeat(8), IdleIslandManager.computeMinimalSidePad(18))
+        assertEquals(8, IdleIslandManager.computeMinimalSidePad(99).length)
     }
 
     @Test

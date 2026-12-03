@@ -118,6 +118,8 @@ internal fun HomeTabScreen(
     var showTermsDialog by remember { mutableStateOf(false) }
     var showRestrictedDialog by remember { mutableStateOf(false) }
     var showRevokeDialog by remember { mutableStateOf(false) }
+    var showWeatherLocationDialog by remember { mutableStateOf(false) }
+    var weatherLocationLabel by remember { mutableStateOf(com.ltm.dynamichyper.feature.weather.WeatherManager.getLocationLabel(context)) }
     var updateInfoState by remember { mutableStateOf<UpdateInfo?>(null) }
     var pendingAvailableUpdate by remember { mutableStateOf(OtaUpdateManager.latestCachedUpdate?.takeIf { it.hasUpdate }) }
     val otaDownloadState by OtaUpdateManager.downloadState.collectAsState()
@@ -651,6 +653,24 @@ internal fun HomeTabScreen(
                     }
 
                     AnimatedVisibility(
+                        visible = idleStyle == "weather",
+                        enter = LiquidSprings.expandEnter,
+                        exit = LiquidSprings.expandExit
+                    ) {
+                        Column {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            LiquidActionPill(
+                                text = "Vị trí thời tiết: $weatherLocationLabel",
+                                icon = Icons.Default.LocationOn,
+                                active = com.ltm.dynamichyper.feature.weather.WeatherManager.isCustomLocation(context),
+                                accentColor = OceanGlowCyan,
+                                modifier = Modifier.fillMaxWidth(),
+                                onClick = { showWeatherLocationDialog = true }
+                            )
+                        }
+                    }
+
+                    AnimatedVisibility(
                         visible = idleStyle == "minimal",
                         enter = LiquidSprings.expandEnter,
                         exit = LiquidSprings.expandExit
@@ -1054,6 +1074,16 @@ internal fun HomeTabScreen(
                 }) { Text("Xác nhận", color = CoralRed) }
             },
             dismissButton = { TextButton(onClick = { showRevokeDialog = false }) { Text("Hủy") } }
+        )
+    }
+    if (showWeatherLocationDialog) {
+        WeatherLocationDialog(
+            onDismiss = { showWeatherLocationDialog = false },
+            onLocationChanged = { newLabel ->
+                weatherLocationLabel = newLabel
+                showWeatherLocationDialog = false
+                IdleIslandManager.showIdleIsland(context, idleWidth, idleStyle, force = true)
+            }
         )
     }
     updateInfoState?.let { info ->
@@ -1594,4 +1624,159 @@ private fun LiquidOtaUpdateDialog(
             }
         }
     }
+}
+
+@Composable
+private fun WeatherLocationDialog(
+    onDismiss: () -> Unit,
+    onLocationChanged: (String) -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var query by remember { mutableStateOf("") }
+    var searching by remember { mutableStateOf(false) }
+    var updating by remember { mutableStateOf(false) }
+    var results by remember {
+        mutableStateOf<List<com.ltm.dynamichyper.feature.weather.WeatherLocationOption>>(emptyList())
+    }
+
+    val quickCities = remember {
+        listOf(
+            com.ltm.dynamichyper.feature.weather.WeatherLocationOption("TP. Hồ Chí Minh", "Việt Nam", 10.8231, 106.6297),
+            com.ltm.dynamichyper.feature.weather.WeatherLocationOption("Hà Nội", "Việt Nam", 21.0285, 105.8542),
+            com.ltm.dynamichyper.feature.weather.WeatherLocationOption("Đà Nẵng", "Việt Nam", 16.0544, 108.2022),
+            com.ltm.dynamichyper.feature.weather.WeatherLocationOption("Hải Phòng", "Việt Nam", 20.8449, 106.6881),
+            com.ltm.dynamichyper.feature.weather.WeatherLocationOption("Cần Thơ", "Việt Nam", 10.0452, 105.7469),
+            com.ltm.dynamichyper.feature.weather.WeatherLocationOption("Đà Lạt", "Lâm Đồng, Việt Nam", 11.9404, 108.4583)
+        )
+    }
+
+    val applyAuto: () -> Unit = {
+        scope.launch {
+            updating = true
+            val data = com.ltm.dynamichyper.feature.weather.WeatherManager.setAutoLocation(context)
+            updating = false
+            Toast.makeText(context, "Thời tiết ${data.city}: ${data.temp}°C", Toast.LENGTH_SHORT).show()
+            onLocationChanged(com.ltm.dynamichyper.feature.weather.WeatherManager.getLocationLabel(context))
+        }
+    }
+
+    val locationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { _ ->
+        applyAuto()
+    }
+
+    AlertDialog(
+        onDismissRequest = { if (!updating) onDismiss() },
+        containerColor = Color(0xFF0A1628),
+        titleContentColor = TextPrimary,
+        textContentColor = TextSecondary,
+        title = {
+            Text(
+                text = "Vị trí thời tiết",
+                style = Typography.titleMedium.copy(fontWeight = FontWeight.Bold, color = TextPrimary)
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                LiquidActionPill(
+                    text = if (updating) "Đang cập nhật..." else "Tại vị trí hiện tại (GPS / Tự động)",
+                    icon = Icons.Default.MyLocation,
+                    active = !com.ltm.dynamichyper.feature.weather.WeatherManager.isCustomLocation(context),
+                    accentColor = OceanGlowCyan,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        if (updating) return@LiquidActionPill
+                        val hasFine = androidx.core.content.ContextCompat.checkSelfPermission(
+                            context,
+                            Manifest.permission.ACCESS_FINE_LOCATION
+                        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                        val hasCoarse = androidx.core.content.ContextCompat.checkSelfPermission(
+                            context,
+                            Manifest.permission.ACCESS_COARSE_LOCATION
+                        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                        if (hasFine || hasCoarse) {
+                            applyAuto()
+                        } else {
+                            locationPermissionLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+                        }
+                    }
+                )
+
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { text ->
+                        query = text
+                        if (text.trim().length >= 2) {
+                            scope.launch {
+                                searching = true
+                                results = com.ltm.dynamichyper.feature.weather.WeatherManager.searchCities(text)
+                                searching = false
+                            }
+                        } else {
+                            results = emptyList()
+                        }
+                    },
+                    singleLine = true,
+                    placeholder = { Text("Tìm tỉnh / thành phố...", fontSize = 12.sp) },
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                val displayList = if (query.trim().length >= 2) results else quickCities
+                if (searching) {
+                    Text("Đang tìm vị trí...", fontSize = 11.sp, color = OceanGlowCyan)
+                } else if (displayList.isEmpty() && query.trim().length >= 2) {
+                    Text("Không tìm thấy địa điểm phù hợp", fontSize = 11.sp, color = TextSecondary)
+                } else {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 220.dp)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        displayList.forEach { city ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(Color.White.copy(alpha = 0.06f))
+                                    .clickable(enabled = !updating) {
+                                        scope.launch {
+                                            updating = true
+                                            val data = com.ltm.dynamichyper.feature.weather.WeatherManager.setCustomLocation(
+                                                context = context,
+                                                lat = city.lat,
+                                                lon = city.lon,
+                                                city = city.name
+                                            )
+                                            updating = false
+                                            Toast.makeText(context, "${data.city}: ${data.temp}°C", Toast.LENGTH_SHORT).show()
+                                            onLocationChanged(city.name)
+                                        }
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(city.name, color = TextPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                                    if (city.admin.isNotBlank()) {
+                                        Text(city.admin, color = TextSecondary, fontSize = 10.5.sp)
+                                    }
+                                }
+                                Icon(Icons.Default.ChevronRight, null, tint = OceanGlowCyan, modifier = Modifier.size(16.dp))
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss, enabled = !updating) {
+                Text("Đóng", color = OceanGlowCyan)
+            }
+        }
+    )
 }

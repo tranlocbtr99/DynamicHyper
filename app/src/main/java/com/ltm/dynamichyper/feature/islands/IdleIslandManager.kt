@@ -41,7 +41,6 @@ class IdleIslandManager(
         private const val PIC_IDLE_SMALL = "idle_small"
         private const val PIC_IDLE_LEFT = "idle_left"
         private const val PIC_HIDDEN = "hidden_pixel"
-        private const val PIC_SPACER = "idle_spacer"
         private const val REASSERT_DELAY_MS = 450L
         private const val TAG = "DynamicHyper_Idle"
 
@@ -113,7 +112,12 @@ class IdleIslandManager(
         }
 
         fun updateIdleIslandWidth(context: Context, width: Int) {
-            instance?.reassert(force = true, delayMs = 100L) ?: dispatchDirect(context, width, "minimal", force = true)
+            val inst = instance
+            if (inst != null) {
+                inst.updateWidthInternal(width)
+            } else {
+                dispatchDirect(context, width, "minimal", force = true)
+            }
         }
 
         fun updateStyle(context: Context, style: String) {
@@ -143,7 +147,7 @@ class IdleIslandManager(
                 }
 
                 val effectiveWidth = if (width > 0) width else 10
-                val sidePad = computeMinimalSidePad(effectiveWidth)
+                val sidePad = computeMinimalSidePad(effectiveWidth, resolvePadChar())
 
                 // Bảo vệ tầng Service: toàn bộ 6 kiểu Đảo Chờ sống 120fps yêu cầu gói PRO
                 val hasAnimatedPro = com.ltm.dynamichyper.billing.LicenseManager.hasAccess(
@@ -155,6 +159,7 @@ class IdleIslandManager(
                     style
                 }
 
+                WeatherManager.bindContext(context)
                 val weather = WeatherManager.currentData
                 val temp = IdleIslandRenderer.getBatteryTemperature(context)
                 val ramGb = IdleIslandRenderer.getUsedRamGb(context)
@@ -232,7 +237,6 @@ class IdleIslandManager(
                 val jsonParam = buildIdleJson(
                     style = effectiveStyle,
                     sidePad = sidePad,
-                    effectiveWidth = effectiveWidth,
                     pillRightText = pillRightText,
                     notifTitle = notifTitle,
                     notifContent = notifContent,
@@ -244,13 +248,11 @@ class IdleIslandManager(
                 val dotBmp = IdleIslandRenderer.renderIdleDotBitmap(context, effectiveStyle)
                 val smallBmp = if (effectiveStyle == "minimal") FocusProtocolHelper.HIDDEN_PIXEL_BITMAP else dotBmp
                 val bigWidgetBmp = IdleIslandRenderer.renderBigWidgetIcon(context, effectiveStyle)
-                val spacerBmp = IdleIslandRenderer.renderWidthSpacerBitmap(effectiveWidth)
                 val pics = mapOf(
                     PIC_IDLE_DOT to dotBmp,
                     PIC_IDLE_SMALL to smallBmp,
                     PIC_IDLE_LEFT to bigWidgetBmp,
-                    PIC_HIDDEN to FocusProtocolHelper.HIDDEN_PIXEL_BITMAP,
-                    PIC_SPACER to spacerBmp
+                    PIC_HIDDEN to FocusProtocolHelper.HIDDEN_PIXEL_BITMAP
                 )
 
                 val isAnimatedStyle = isProAnimatedStyle(effectiveStyle)
@@ -348,20 +350,46 @@ class IdleIslandManager(
         )
 
         /**
-         * Tính khoảng đệm mảnh (\u2009) cân xứng 2 bên cho Đảo Chờ Đen Tối Giản (minimal):
-         * width=4 -> 0 ký tự (ôm sát nốt ruồi); width=10 -> 2 ký tự mỗi bên; width=20 -> 5 ký tự mỗi bên.
+         * Chọn ký tự đệm có độ rộng thật nhưng không hiển thị, dò tại runtime theo font hệ thống.
+         * - \u2800 (Braille blank), \u2007 (figure space), \u00A0 (NBSP) đều KHÔNG bị `trim()` (chỉ cắt <= U+0020).
+         * - \u2009 (thin space) cũ đã bị loại vì vừa là whitespace vừa quá mảnh trên FocusPlugin.
          */
-        internal fun computeMinimalSidePad(width: Int): String {
+        internal fun resolvePadChar(): String {
+            val candidates = listOf("\u2800", "\u2007", "\u00A0")
+            return try {
+                val paint = android.graphics.Paint()
+                candidates.firstOrNull { c -> c.trim().isNotEmpty() && paint.measureText(c) > 0.5f } ?: "\u2800"
+            } catch (_: Throwable) {
+                "\u2800"
+            }
+        }
+
+        /**
+         * Tính khoảng đệm vô hình cho Đảo Chờ (chữ là thứ FocusPlugin dùng để nới rộng viên thuốc).
+         *
+         * Hiệu chuẩn thực tế trên HyperOS 4.0 / Android 17 (Redmi 25053RT47C):
+         * - Viên thuốc luôn rộng tối thiểu ~580px và FocusPlugin chỉ nới ra khi text vượt
+         *   vùng đệm sẵn có (~4 ký tự) -> đệm 0..4 ký tự cho ra cùng một kích thước.
+         * - Các mốc có tác dụng thật: 5 -> ~607px, 6 -> ~672px, 7 -> ~735px, 8 -> ~768px (chạm
+         *   giới hạn bề rộng thanh trạng thái, thêm ký tự cũng không rộng hơn).
+         * Vì vậy trải đều 5 mức 0/5/6/7/8 khắp thanh trượt 2..18 để vùng nào kéo cũng đổi kích thước,
+         * thay vì dồn hiệu ứng vào nửa cuối thang.
+         */
+        internal fun computeMinimalSidePad(width: Int, padChar: String = "\u2800"): String {
             val effectiveWidth = if (width > 0) width else 6
-            if (effectiveWidth <= 4) return ""
-            val thinCount = ((effectiveWidth - 3) / 4).coerceIn(0, 4)
-            return if (thinCount > 0) "\u2009".repeat(thinCount) else ""
+            val count = when {
+                effectiveWidth <= 4 -> 0
+                effectiveWidth <= 7 -> 5
+                effectiveWidth <= 10 -> 6
+                effectiveWidth <= 14 -> 7
+                else -> 8
+            }
+            return if (count == 0) "" else padChar.repeat(count)
         }
 
         private fun buildIdleJson(
             style: String,
             sidePad: String,
-            effectiveWidth: Int,
             pillRightText: String,
             notifTitle: String,
             notifContent: String,
@@ -371,15 +399,11 @@ class IdleIslandManager(
         ): String {
             val isMinimal = style == "minimal"
             val isGreenDot = style == "green_dot"
-            val useWidthSpacer = (isMinimal || isGreenDot) && effectiveWidth > 2
 
             // Luôn gắn picInfo hợp lệ cho cả trạng thái mở khóa & khóa màn hình để HyperOS FocusPlugin
             // không bao giờ fallback sang viên thuốc mặc định hiện smallIcon + "Dynamic..."
-            val leftPic = when {
-                isMinimal && useWidthSpacer -> "miui.focus.pic_$PIC_SPACER"
-                isMinimal -> "miui.focus.pic_$PIC_HIDDEN"
-                else -> "miui.focus.pic_$PIC_IDLE_DOT"
-            }
+            val leftPic = if (isMinimal) "miui.focus.pic_$PIC_HIDDEN" else "miui.focus.pic_$PIC_IDLE_DOT"
+            val leftTitle = if (isMinimal) sidePad else ""
 
             val leftInfo = JSONObject().apply {
                 put("type", 1)
@@ -388,35 +412,26 @@ class IdleIslandManager(
                     put("pic", leftPic)
                 })
                 put("textInfo", JSONObject().apply {
-                    put("title", "")
+                    put("title", leftTitle)
                     put("content", "")
                     put("showHighlightColor", false)
                 })
             }
 
-            // Với minimal/green_dot khi width > 2, gắn Spacer Bitmap ở bên phải để kéo dãn chiều dài thực sự.
+            val rightTitle = when {
+                pillRightText.isNotBlank() -> pillRightText
+                isMinimal || isGreenDot -> sidePad
+                else -> ""
+            }
             val bigIslandArea = JSONObject().apply {
                 put("imageTextInfoLeft", leftInfo)
-                if (pillRightText.isNotBlank()) {
+                if (rightTitle.isNotEmpty()) {
                     put("imageTextInfoRight", JSONObject().apply {
                         put("type", 1)
                         put("textInfo", JSONObject().apply {
-                            put("title", pillRightText)
+                            put("title", rightTitle)
                             put("content", "")
-                            put("showHighlightColor", true)
-                        })
-                    })
-                } else if (useWidthSpacer) {
-                    put("imageTextInfoRight", JSONObject().apply {
-                        put("type", 1)
-                        put("picInfo", JSONObject().apply {
-                            put("type", 1)
-                            put("pic", "miui.focus.pic_$PIC_SPACER")
-                        })
-                        put("textInfo", JSONObject().apply {
-                            put("title", "")
-                            put("content", "")
-                            put("showHighlightColor", false)
+                            put("showHighlightColor", pillRightText.isNotBlank())
                         })
                     })
                 }
@@ -634,6 +649,21 @@ class IdleIslandManager(
             isShowing = false
         } else if (isEnabled) {
             reassert()
+        }
+    }
+
+    /**
+     * Áp dụng độ rộng mới NGAY LẬP TỨC bằng giá trị truyền vào (không đọc lại DataStore
+     * để tránh race: ghi prefs bất đồng bộ có thể chưa kịp hoàn tất).
+     */
+    fun updateWidthInternal(width: Int) {
+        pendingJob?.cancel()
+        if (shouldSuppressIdle(onLockscreen = isPhoneLocked)) return
+        pendingJob = scope.launch {
+            val style = prefs.idleIslandStyle.first()
+            dispatchDirect(context, width, style, force = true)
+            isShowing = !shouldSuppressIdle(onLockscreen = isPhoneLocked)
+            Log.d(TAG, "Idle Island width updated immediately to $width (style=$style)")
         }
     }
 

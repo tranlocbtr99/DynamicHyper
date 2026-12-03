@@ -118,6 +118,11 @@ fun LiquidShaderBackground(
             withFrameNanos { now ->
                 timeSec = (now - startNanos) / 1_000_000_000f
             }
+            val touchAge = if (lastTouchTimeSec >= 0f) (timeSec - lastTouchTimeSec) else -1f
+            // Khi đang có gợn sóng chạm (< 1.5s) chạy full refresh rate; lúc nền trôi chậm giữ ~24fps để Haze không phải re-blur 120 lần/giây
+            if (touchAge !in 0f..1.5f) {
+                kotlinx.coroutines.delay(40L)
+            }
         }
     }
 

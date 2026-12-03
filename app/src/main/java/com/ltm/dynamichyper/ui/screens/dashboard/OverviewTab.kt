@@ -88,7 +88,7 @@ internal fun OverviewTabScreen(
     val currentVersion = remember { "v${OtaUpdateManager.getCurrentVersion(context).removePrefix("v")}" }
 
     val isIdleIslandEnabled by prefs.isIdleIslandEnabled.collectAsState(initial = true)
-    val idleIslandWidth by prefs.idleIslandWidth.collectAsState(initial = 10)
+    val idleIslandWidth by prefs.idleIslandWidth.collectAsState(initial = 6)
     val idleIslandStyle by prefs.idleIslandStyle.collectAsState(initial = "minimal")
     val idleIslandMode by prefs.idleIslandMode.collectAsState(initial = "compact")
     val isNotificationGradientGlow by prefs.isNotificationGradientGlow.collectAsState(initial = true)
@@ -894,7 +894,7 @@ internal fun OverviewTabScreen(
                                 style = Typography.bodyLarge.copy(color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                             )
                             Text(
-                                text = "4 (Nhỏ) - 20 (Rộng)",
+                                text = "2 (Siêu gọn) - 18 (Rộng)",
                                 style = Typography.bodyMedium.copy(color = OceanGlowCyan, fontSize = 12.sp)
                             )
                         }
@@ -905,14 +905,14 @@ internal fun OverviewTabScreen(
                                 sliderWidth = value
                             },
                             onValueChangeFinished = {
-                                val newW = sliderWidth.toInt().coerceIn(4, 20)
+                                val newW = sliderWidth.toInt().coerceIn(2, 18)
                                 scope.launch {
                                     prefs.setIdleIslandWidth(newW)
                                     prefs.setDevicePreset("custom")
                                     IdleIslandManager.updateIdleIslandWidth(context, newW)
                                 }
                             },
-                            valueRange = 4f..20f,
+                            valueRange = 2f..18f,
                             steps = 15,
                             colors = SliderDefaults.colors(
                                 thumbColor = OceanGlowCyan,

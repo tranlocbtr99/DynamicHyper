@@ -43,21 +43,6 @@ object IdleIslandRenderer {
     }
 
     /**
-     * Tạo Spacer Bitmap trong suốt có chiều rộng thực tế theo cài đặt `idleIslandWidth` (2..18),
-     * giúp HyperOS FocusPlugin co/giãn độ dài Đảo Chờ mà không bị `.trim()` như khoảng trắng Unicode.
-     */
-    fun renderWidthSpacerBitmap(widthSetting: Int): Bitmap {
-        if (widthSetting <= 2) {
-            return Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
-        }
-        val pxWidth = ((widthSetting - 2) * 14).coerceIn(1, 224)
-        return Bitmap.createBitmap(pxWidth, 12, Bitmap.Config.ARGB_8888).apply {
-            setPixel(0, 0, Color.argb(1, 0, 0, 0))
-            setPixel(pxWidth - 1, 0, Color.argb(1, 0, 0, 0))
-        }
-    }
-
-    /**
      * Vẽ icon 64x64 cho vùng bên trái Đảo Chờ (smallIslandArea và bigIslandArea.imageTextInfoLeft).
      */
     fun renderIdleDotBitmap(context: Context, style: String): Bitmap {
