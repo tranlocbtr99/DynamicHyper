@@ -5,9 +5,12 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.*
+import android.net.Uri
 import android.os.BatteryManager
 import com.ltm.dynamichyper.core.ShizukuEngine
 import com.ltm.dynamichyper.feature.weather.WeatherManager
+import java.io.File
+import java.io.FileOutputStream
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -27,6 +30,117 @@ object IdleIslandRenderer {
 
     @Volatile
     private var isFetchingTopRam: Boolean = false
+
+    private const val CUSTOM_AVATAR_FILE = "custom_idle_avatar.png"
+
+    val CUSTOM_ICON_PRESETS = listOf(
+        "sparkle" to "✨",
+        "heart" to "❤️",
+        "bolt" to "⚡",
+        "crown" to "👑",
+        "star" to "⭐",
+        "music" to "🎵",
+        "cat" to "🐱",
+        "fire" to "🔥"
+    )
+
+    fun getCustomIdleConfig(context: Context): Triple<String, String, String> {
+        val sp = context.applicationContext.getSharedPreferences("dh_custom_idle", Context.MODE_PRIVATE)
+        val text = sp.getString("text", "Dynamic")?.takeIf { it.isNotBlank() } ?: "Dynamic"
+        val icon = sp.getString("icon", "sparkle") ?: "sparkle"
+        val accent = sp.getString("accent", "#38BDF8") ?: "#38BDF8"
+        return Triple(text, icon, accent)
+    }
+
+    fun hasCustomAvatar(context: Context): Boolean =
+        File(context.filesDir, CUSTOM_AVATAR_FILE).exists()
+
+    fun saveCustomAvatarFromUri(context: Context, uri: Uri): Boolean {
+        return try {
+            val raw = context.contentResolver.openInputStream(uri)?.use { stream ->
+                BitmapFactory.decodeStream(stream)
+            } ?: return false
+            val side = minOf(raw.width, raw.height).coerceAtLeast(1)
+            val x = (raw.width - side) / 2
+            val y = (raw.height - side) / 2
+            val cropped = Bitmap.createBitmap(raw, x, y, side, side)
+            val scaled = Bitmap.createScaledBitmap(cropped, 128, 128, true)
+            val outFile = File(context.filesDir, CUSTOM_AVATAR_FILE)
+            FileOutputStream(outFile).use { fos ->
+                scaled.compress(Bitmap.CompressFormat.PNG, 95, fos)
+            }
+            if (cropped != raw) cropped.recycle()
+            if (scaled != cropped) scaled.recycle()
+            raw.recycle()
+            true
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    fun renderCustomIconBitmap(
+        context: Context,
+        iconKey: String,
+        accentHex: String,
+        size: Int = 64
+    ): Bitmap {
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+        val accent = try { Color.parseColor(accentHex) } catch (_: Throwable) { Color.parseColor("#38BDF8") }
+        val center = size / 2f
+
+        if (iconKey == "photo") {
+            val file = File(context.filesDir, CUSTOM_AVATAR_FILE)
+            if (file.exists()) {
+                val src = BitmapFactory.decodeFile(file.absolutePath)
+                if (src != null) {
+                    val circlePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+                    val rect = Rect(0, 0, size, size)
+                    val layer = canvas.saveLayer(0f, 0f, size.toFloat(), size.toFloat(), null)
+                    canvas.drawCircle(center, center, center - 2f, circlePaint)
+                    circlePaint.xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_IN)
+                    canvas.drawBitmap(src, null, rect, circlePaint)
+                    canvas.restoreToCount(layer)
+                    src.recycle()
+
+                    val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        style = Paint.Style.STROKE
+                        strokeWidth = (size * 0.06f).coerceAtLeast(2f)
+                        color = accent
+                    }
+                    canvas.drawCircle(center, center, center - ringPaint.strokeWidth, ringPaint)
+                    return bmp
+                }
+            }
+        }
+
+        val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(
+                0f, 0f, size.toFloat(), size.toFloat(),
+                Color.argb(230, Color.red(accent) / 3, Color.green(accent) / 3, Color.blue(accent) / 3),
+                Color.argb(245, 15, 23, 42),
+                Shader.TileMode.CLAMP
+            )
+        }
+        canvas.drawCircle(center, center, center - 2f, bgPaint)
+        val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = (size * 0.05f).coerceAtLeast(2f)
+            color = accent
+        }
+        canvas.drawCircle(center, center, center - borderPaint.strokeWidth, borderPaint)
+
+        val emoji = CUSTOM_ICON_PRESETS.firstOrNull { it.first == iconKey }?.second ?: "✨"
+        val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            textSize = size * 0.54f
+            textAlign = Paint.Align.CENTER
+            color = Color.WHITE
+        }
+        val fm = textPaint.fontMetrics
+        val baseline = center - (fm.ascent + fm.descent) / 2f
+        canvas.drawText(emoji, center, baseline, textPaint)
+        return bmp
+    }
 
     fun renderMinimalSmallIcon(): Bitmap {
         val bmpSize = 96

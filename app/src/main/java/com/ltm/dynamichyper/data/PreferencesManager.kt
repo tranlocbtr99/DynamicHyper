@@ -79,6 +79,11 @@ class PreferencesManager(private val context: Context) {
         // DynamicHyper PRO Billing & Ed25519 Signed License
         val KEY_LICENSE_TOKEN = stringPreferencesKey("license_signed_token")
         val KEY_LAST_TRUSTED_TIME = longPreferencesKey("license_last_trusted_time")
+
+        // Đảo Chờ Tùy Chỉnh (Icon / Ảnh + Tên riêng + Màu nhấn)
+        val KEY_CUSTOM_IDLE_TEXT = stringPreferencesKey("custom_idle_text")
+        val KEY_CUSTOM_IDLE_ICON_KEY = stringPreferencesKey("custom_idle_icon_key")
+        val KEY_CUSTOM_IDLE_ACCENT = stringPreferencesKey("custom_idle_accent")
     }
 
     val disabledPackages: Flow<Set<String>> = context.dataStore.data.map { it[KEY_DISABLED_PACKAGES] ?: emptySet() }
@@ -88,6 +93,9 @@ class PreferencesManager(private val context: Context) {
     val isNotifFixHeartbeatEnabled: Flow<Boolean> = context.dataStore.data.map { it[KEY_NOTIF_FIX_HEARTBEAT] ?: false }
     val notifFixPackages: Flow<Set<String>> = context.dataStore.data.map { it[KEY_NOTIF_FIX_PACKAGES] ?: emptySet() }
     val notifFixLastApplied: Flow<Long> = context.dataStore.data.map { it[KEY_NOTIF_FIX_LAST_APPLIED] ?: 0L }
+    val customIdleText: Flow<String> = context.dataStore.data.map { it[KEY_CUSTOM_IDLE_TEXT] ?: "Dynamic" }
+    val customIdleIconKey: Flow<String> = context.dataStore.data.map { it[KEY_CUSTOM_IDLE_ICON_KEY] ?: "sparkle" }
+    val customIdleAccent: Flow<String> = context.dataStore.data.map { it[KEY_CUSTOM_IDLE_ACCENT] ?: "#38BDF8" }
 
     val isLiquidNotificationStyle: Flow<Boolean> = context.dataStore.data.map { it[KEY_LIQUID_NOTIFICATION_STYLE] ?: true }
     val isAnimatedIdleExpandEnabled: Flow<Boolean> = context.dataStore.data.map { it[KEY_ANIMATED_IDLE_EXPAND] ?: true }
@@ -358,5 +366,20 @@ class PreferencesManager(private val context: Context) {
 
     suspend fun setLastSeenChangelogVersion(version: String) {
         context.dataStore.edit { it[KEY_LAST_SEEN_CHANGELOG_VERSION] = version }
+    }
+
+    suspend fun setCustomIdleConfig(text: String, iconKey: String, accentHex: String) {
+        val cleanText = text.trim().take(12).ifEmpty { "Dynamic" }
+        context.dataStore.edit { prefs ->
+            prefs[KEY_CUSTOM_IDLE_TEXT] = cleanText
+            prefs[KEY_CUSTOM_IDLE_ICON_KEY] = iconKey
+            prefs[KEY_CUSTOM_IDLE_ACCENT] = accentHex
+        }
+        context.applicationContext.getSharedPreferences("dh_custom_idle", Context.MODE_PRIVATE)
+            .edit()
+            .putString("text", cleanText)
+            .putString("icon", iconKey)
+            .putString("accent", accentHex)
+            .apply()
     }
 }

@@ -163,6 +163,7 @@ class IdleIslandManager(
                 val weather = WeatherManager.currentData
                 val temp = IdleIslandRenderer.getBatteryTemperature(context)
                 val ramGb = IdleIslandRenderer.getUsedRamGb(context)
+                val (customText, customIconKey, customAccent) = IdleIslandRenderer.getCustomIdleConfig(context)
 
                 // Thông tin hiển thị trên thẻ bung mở rộng (Expanded Card) và thông số ngắn bên phải viên thuốc
                 val (notifTitle, notifContent, pillRightText, highlightColor) = when (effectiveStyle) {
@@ -223,6 +224,12 @@ class IdleIslandManager(
                         "",
                         "#30D158"
                     )
+                    "custom" -> Quad(
+                        customText,
+                        "Đảo Chờ Tùy Chỉnh • Pin ${temp}°C",
+                        customText,
+                        customAccent
+                    )
                     else -> Quad(
                         "Đảo Chờ • ${temp}°C",
                         "Pin ${temp}°C • RAM $ramGb GB • ${weather.temp}°C",
@@ -245,9 +252,17 @@ class IdleIslandManager(
                     showInNotificationShade = !hideShadeCard
                 )
 
-                val dotBmp = IdleIslandRenderer.renderIdleDotBitmap(context, effectiveStyle)
+                val dotBmp = if (effectiveStyle == "custom") {
+                    IdleIslandRenderer.renderCustomIconBitmap(context, customIconKey, customAccent, 64)
+                } else {
+                    IdleIslandRenderer.renderIdleDotBitmap(context, effectiveStyle)
+                }
                 val smallBmp = if (effectiveStyle == "minimal") FocusProtocolHelper.HIDDEN_PIXEL_BITMAP else dotBmp
-                val bigWidgetBmp = IdleIslandRenderer.renderBigWidgetIcon(context, effectiveStyle)
+                val bigWidgetBmp = if (effectiveStyle == "custom") {
+                    IdleIslandRenderer.renderCustomIconBitmap(context, customIconKey, customAccent, 96)
+                } else {
+                    IdleIslandRenderer.renderBigWidgetIcon(context, effectiveStyle)
+                }
                 val pics = mapOf(
                     PIC_IDLE_DOT to dotBmp,
                     PIC_IDLE_SMALL to smallBmp,

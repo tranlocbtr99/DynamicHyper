@@ -119,6 +119,10 @@ internal fun HomeTabScreen(
     var showRestrictedDialog by remember { mutableStateOf(false) }
     var showRevokeDialog by remember { mutableStateOf(false) }
     var showWeatherLocationDialog by remember { mutableStateOf(false) }
+    var showCustomIdleDialog by remember { mutableStateOf(false) }
+    val customIdleText by prefs.customIdleText.collectAsState(initial = "Dynamic")
+    val customIdleIconKey by prefs.customIdleIconKey.collectAsState(initial = "sparkle")
+    val customIdleAccent by prefs.customIdleAccent.collectAsState(initial = "#38BDF8")
     var weatherLocationLabel by remember { mutableStateOf(com.ltm.dynamichyper.feature.weather.WeatherManager.getLocationLabel(context)) }
     var updateInfoState by remember { mutableStateOf<UpdateInfo?>(null) }
     var pendingAvailableUpdate by remember { mutableStateOf(OtaUpdateManager.latestCachedUpdate?.takeIf { it.hasUpdate }) }
@@ -652,6 +656,16 @@ internal fun HomeTabScreen(
                         }
                     }
 
+                    Spacer(modifier = Modifier.height(6.dp))
+                    LiquidActionPill(
+                        text = if (idleStyle == "custom") "✨ Tùy chỉnh: $customIdleText (Chạm để sửa)" else "✨ Tùy chỉnh (Tên & Icon/Ảnh)",
+                        icon = Icons.Default.Edit,
+                        active = idleStyle == "custom",
+                        accentColor = OceanGlowCyan,
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = { showCustomIdleDialog = true }
+                    )
+
                     AnimatedVisibility(
                         visible = idleStyle == "weather",
                         enter = LiquidSprings.expandEnter,
@@ -1074,6 +1088,23 @@ internal fun HomeTabScreen(
                 }) { Text("Xác nhận", color = CoralRed) }
             },
             dismissButton = { TextButton(onClick = { showRevokeDialog = false }) { Text("Hủy") } }
+        )
+    }
+    if (showCustomIdleDialog) {
+        CustomIdleIslandDialog(
+            initialText = customIdleText,
+            initialIconKey = customIdleIconKey,
+            initialAccent = customIdleAccent,
+            onDismiss = { showCustomIdleDialog = false },
+            onSave = { newText, newIcon, newAccent ->
+                scope.launch {
+                    prefs.setCustomIdleConfig(newText, newIcon, newAccent)
+                    prefs.setIdleIslandStyle("custom")
+                    showCustomIdleDialog = false
+                    IdleIslandManager.resetCache()
+                    IdleIslandManager.showIdleIsland(context, idleWidth, "custom", force = true)
+                }
+            }
         )
     }
     if (showWeatherLocationDialog) {
@@ -1776,6 +1807,138 @@ private fun WeatherLocationDialog(
         confirmButton = {
             TextButton(onClick = onDismiss, enabled = !updating) {
                 Text("Đóng", color = OceanGlowCyan)
+            }
+        }
+    )
+}
+
+@Composable
+private fun CustomIdleIslandDialog(
+    initialText: String,
+    initialIconKey: String,
+    initialAccent: String,
+    onDismiss: () -> Unit,
+    onSave: (String, String, String) -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var text by remember { mutableStateOf(initialText) }
+    var selectedIcon by remember { mutableStateOf(initialIconKey) }
+    var selectedAccent by remember { mutableStateOf(initialAccent) }
+    var hasPhoto by remember { mutableStateOf(com.ltm.dynamichyper.feature.islands.IdleIslandRenderer.hasCustomAvatar(context)) }
+
+    val photoPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.GetContent()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val ok = withContext(Dispatchers.IO) {
+                    com.ltm.dynamichyper.feature.islands.IdleIslandRenderer.saveCustomAvatarFromUri(context, uri)
+                }
+                if (ok) {
+                    hasPhoto = true
+                    selectedIcon = "photo"
+                    Toast.makeText(context, "Đã chọn ảnh làm icon Đảo Chờ!", Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(context, "Không đọc được ảnh đã chọn", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
+    val accentColors = remember {
+        listOf("#38BDF8", "#FF375F", "#FF9F0A", "#30D158", "#BF5AF2")
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Color(0xFF0A1628),
+        titleContentColor = TextPrimary,
+        textContentColor = TextSecondary,
+        title = {
+            Text(
+                text = "Tùy chỉnh Đảo Chờ",
+                style = Typography.titleMedium.copy(fontWeight = FontWeight.Bold, color = TextPrimary)
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { if (it.length <= 12) text = it },
+                    singleLine = true,
+                    label = { Text("Tên / chữ trên đảo (tối đa 12 ký tự)", fontSize = 11.5.sp) },
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Text("Chọn Icon hoặc Ảnh từ thư viện", fontSize = 11.5.sp, color = TextSecondary, fontWeight = FontWeight.SemiBold)
+
+                val presets = com.ltm.dynamichyper.feature.islands.IdleIslandRenderer.CUSTOM_ICON_PRESETS
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    presets.chunked(4).forEach { rowItems ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            rowItems.forEach { (key, emoji) ->
+                                val active = selectedIcon == key
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(if (active) OceanGlowCyan.copy(alpha = 0.25f) else Color.White.copy(alpha = 0.06f))
+                                        .border(1.dp, if (active) OceanGlowCyan else Color.White.copy(alpha = 0.12f), RoundedCornerShape(10.dp))
+                                        .clickable { selectedIcon = key }
+                                        .padding(vertical = 8.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(emoji, fontSize = 16.sp)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                LiquidActionPill(
+                    text = if (selectedIcon == "photo" && hasPhoto) "🖼️ Đang dùng ảnh thư viện (Chạm đổi)" else "🖼️ Chọn ảnh từ thư viện",
+                    active = selectedIcon == "photo" && hasPhoto,
+                    accentColor = OceanGlowPrimary,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = { photoPicker.launch("image/*") }
+                )
+
+                Text("Màu nhấn", fontSize = 11.5.sp, color = TextSecondary, fontWeight = FontWeight.SemiBold)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    accentColors.forEach { hex ->
+                        val c = Color(android.graphics.Color.parseColor(hex))
+                        val active = selectedAccent.equals(hex, ignoreCase = true)
+                        Box(
+                            modifier = Modifier
+                                .size(28.dp)
+                                .clip(CircleShape)
+                                .background(c)
+                                .border(
+                                    width = if (active) 2.5.dp else 1.dp,
+                                    color = if (active) Color.White else Color.White.copy(alpha = 0.25f),
+                                    shape = CircleShape
+                                )
+                                .clickable { selectedAccent = hex }
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onSave(text, selectedIcon, selectedAccent) }) {
+                Text("Áp dụng", color = OceanGlowCyan, fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Hủy", color = TextSecondary)
             }
         }
     )
