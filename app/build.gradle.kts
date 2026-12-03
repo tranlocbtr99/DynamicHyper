@@ -12,8 +12,8 @@ android {
         applicationId = "com.ltm.dynamichyper"
         minSdk = 33
         targetSdk = 37
-        versionCode = 108
-        versionName = "2.8.2-beta"
+        versionCode = 109
+        versionName = "2.8.3-beta"
 
         val billingBaseUrl = (project.findProperty("BILLING_BASE_URL") as? String)
             ?: "https://dynamichyper-api.tranlocbtr99.workers.dev"

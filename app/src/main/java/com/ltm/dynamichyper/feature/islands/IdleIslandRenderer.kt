@@ -46,7 +46,7 @@ object IdleIslandRenderer {
      * Vẽ icon 96x96 cho vùng bên trái Đảo Chờ (smallIslandArea và bigIslandArea.imageTextInfoLeft).
      */
     fun renderIdleDotBitmap(context: Context, style: String): Bitmap {
-        val bmpSize = 96
+        val bmpSize = 64
         val bmp = Bitmap.createBitmap(bmpSize, bmpSize, Bitmap.Config.ARGB_8888)
         if (style == "minimal") return bmp
 
@@ -58,36 +58,36 @@ object IdleIslandRenderer {
             "green_dot" -> {
                 val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     shader = RadialGradient(
-                        cx, cy, 18f,
+                        cx, cy, 13f,
                         Color.parseColor("#5530D158"),
                         Color.TRANSPARENT,
                         Shader.TileMode.CLAMP
                     )
                 }
-                canvas.drawCircle(cx, cy, 18f, glowPaint)
-                canvas.drawCircle(cx, cy, 9f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                canvas.drawCircle(cx, cy, 13f, glowPaint)
+                canvas.drawCircle(cx, cy, 6.5f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     color = Color.parseColor("#30D158")
                 })
             }
             "weather" -> {
-                drawWeatherVector(canvas, cx, cy, 1.0f, WeatherManager.currentData.weatherCode)
+                drawWeatherVector(canvas, cx, cy, 0.72f, WeatherManager.currentData.weatherCode)
             }
             "ram_usage" -> {
-                drawRamChipVector(canvas, cx, cy, 1.0f, Color.parseColor("#00F2FE"))
+                drawRamChipVector(canvas, cx, cy, 0.72f, Color.parseColor("#00F2FE"))
             }
             "battery_temp" -> {
                 val temp = getBatteryTemperature(context)
                 val color = batteryTempColor(temp)
-                drawThermometerVector(canvas, cx, cy, 1.0f, color)
+                drawThermometerVector(canvas, cx, cy, 0.72f, color)
             }
             "system_perf" -> {
-                drawCpuChipVector(canvas, cx, cy, 1.0f, Color.parseColor("#FF9F0A"))
+                drawCpuChipVector(canvas, cx, cy, 0.72f, Color.parseColor("#FF9F0A"))
             }
             "network_speed" -> {
-                drawNetworkWavesVector(canvas, cx, cy, 1.0f, Color.parseColor("#38BDF8"))
+                drawNetworkWavesVector(canvas, cx, cy, 0.72f, Color.parseColor("#38BDF8"))
             }
             "clock_alarm" -> {
-                drawClockVector(canvas, cx, cy, 1.0f, Color.parseColor("#A78BFA"))
+                drawClockVector(canvas, cx, cy, 0.72f, Color.parseColor("#A78BFA"))
             }
         }
         return bmp

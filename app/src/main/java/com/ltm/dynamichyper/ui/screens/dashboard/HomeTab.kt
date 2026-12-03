@@ -85,7 +85,7 @@ internal fun HomeTabScreen(
     val currentVersion = remember { "v${OtaUpdateManager.getCurrentVersion(context).removePrefix("v")}" }
 
     val isIdleEnabled by prefs.isIdleIslandEnabled.collectAsState(initial = true)
-    val idleWidth by prefs.idleIslandWidth.collectAsState(initial = 10)
+    val idleWidth by prefs.idleIslandWidth.collectAsState(initial = 6)
     val idleStyle by prefs.idleIslandStyle.collectAsState(initial = "minimal")
     val devicePreset by prefs.devicePreset.collectAsState(initial = "redmi_k")
     val isAutoStartMarked by prefs.isAutoStartMarked.collectAsState(initial = false)
@@ -468,7 +468,7 @@ internal fun HomeTabScreen(
                                     maskBalance = true
                                 )
                                 if (ev != null) {
-                                    com.ltm.dynamichyper.feature.islands.BankIslandManager.showBankIsland(context, ev)
+                                    com.ltm.dynamichyper.feature.islands.BankIslandManager.showBankIsland(context, ev, isDemo = true)
                                 }
                             },
                             onTestThermalGuard = {
@@ -669,7 +669,7 @@ internal fun HomeTabScreen(
                                     fontWeight = FontWeight.SemiBold
                                 )
                                 Text(
-                                    text = "4 (Ôm sát) – 20 (Rộng)",
+                                    text = "2 (Siêu gọn) – 18 (Rộng)",
                                     color = OceanGlowCyan,
                                     fontSize = 11.sp
                                 )
@@ -677,7 +677,7 @@ internal fun HomeTabScreen(
                             Spacer(modifier = Modifier.height(8.dp))
                             LiquidWaveSlider(
                                 value = liveWidth,
-                                range = 4..20,
+                                range = 2..18,
                                 onValueChange = { liveWidth = it },
                                 onValueChangeFinished = { newW ->
                                     scope.launch {
@@ -854,8 +854,12 @@ internal fun HomeTabScreen(
                 })
                 CompactPermissionItem("Thông báo nổi (HyperOS)", Icons.Default.Layers, isFloatingGranted, {
                     if (isShizukuReady) {
-                        PermissionHelper.setMiuiFloatingNotificationEnabled(context.packageName, true)
-                        refreshStates()
+                        scope.launch {
+                            withContext(Dispatchers.IO) {
+                                PermissionHelper.setMiuiFloatingNotificationEnabled(context.packageName, true)
+                            }
+                            refreshStates()
+                        }
                     } else PermissionHelper.openMiuiOtherPermissions(context)
                 })
                 CompactPermissionItem("Thông báo tiêu điểm (Focus)", Icons.Default.AutoAwesome, isFeaturedGranted, {
@@ -929,15 +933,37 @@ internal fun HomeTabScreen(
                     accentColor = OceanGlowPrimary,
                     modifier = Modifier.fillMaxWidth(),
                     onClick = {
-                        scope.launch {
-                            isCheckingUpdate = true
-                            val update = OtaUpdateManager.checkUpdate(context)
-                            isCheckingUpdate = false
-                            if (update != null && update.hasUpdate) {
+                        when (otaDownloadState) {
+                            is OtaDownloadState.ReadyToInstall -> {
                                 showMoreSheet = false
-                                updateInfoState = update
-                            } else {
-                                Toast.makeText(context, "Đang dùng bản mới nhất ($currentVersion)!", Toast.LENGTH_SHORT).show()
+                                updateInfoState = OtaUpdateManager.latestCachedUpdate ?: UpdateInfo(
+                                    hasUpdate = true,
+                                    latestVersion = (otaDownloadState as OtaDownloadState.ReadyToInstall).version,
+                                    downloadUrl = "",
+                                    changelog = "Bản cập nhật đã tải xong, sẵn sàng cài đặt."
+                                )
+                            }
+                            is OtaDownloadState.Downloading -> {
+                                showMoreSheet = false
+                                updateInfoState = OtaUpdateManager.latestCachedUpdate ?: UpdateInfo(
+                                    hasUpdate = true,
+                                    latestVersion = (otaDownloadState as OtaDownloadState.Downloading).version,
+                                    downloadUrl = "",
+                                    changelog = "Đang tải bản cập nhật..."
+                                )
+                            }
+                            else -> scope.launch {
+                                isCheckingUpdate = true
+                                val update = OtaUpdateManager.checkUpdate(context)
+                                isCheckingUpdate = false
+                                when {
+                                    update == null -> Toast.makeText(context, "Không kết nối được máy chủ cập nhật. Kiểm tra mạng.", Toast.LENGTH_SHORT).show()
+                                    update.hasUpdate -> {
+                                        showMoreSheet = false
+                                        updateInfoState = update
+                                    }
+                                    else -> Toast.makeText(context, "Đang dùng bản mới nhất ($currentVersion)!", Toast.LENGTH_SHORT).show()
+                                }
                             }
                         }
                     }
@@ -1016,6 +1042,11 @@ internal fun HomeTabScreen(
                         prefs.setAutoStartMarked(false)
                         prefs.setIdleIslandEnabled(false)
                         IdleIslandManager.hideIdleIsland(context)
+                        context.startService(
+                            Intent(context, com.ltm.dynamichyper.service.KeepAliveService::class.java).apply {
+                                action = com.ltm.dynamichyper.service.KeepAliveService.ACTION_STOP
+                            }
+                        )
                         withContext(Dispatchers.IO) { ShizukuEngine.revokeAllGrantedPermissions(context) }
                         refreshStates()
                         Toast.makeText(context, "Đã đặt lại trạng thái mặc định", Toast.LENGTH_SHORT).show()

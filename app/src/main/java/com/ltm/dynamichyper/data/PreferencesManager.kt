@@ -207,7 +207,7 @@ class PreferencesManager(private val context: Context) {
     val isTermsAccepted: Flow<Boolean> = context.dataStore.data.map { it[KEY_TERMS_ACCEPTED] ?: false }
     val isAutoStartMarked: Flow<Boolean> = context.dataStore.data.map { it[KEY_AUTOSTART_MARKED] ?: false }
     val isIdleIslandEnabled: Flow<Boolean> = context.dataStore.data.map { it[KEY_IDLE_ISLAND] ?: true }
-    val idleIslandWidth: Flow<Int> = context.dataStore.data.map { it[KEY_IDLE_WIDTH] ?: 10 }
+    val idleIslandWidth: Flow<Int> = context.dataStore.data.map { it[KEY_IDLE_WIDTH] ?: 6 }
     val devicePreset: Flow<String> = context.dataStore.data.map { it[KEY_DEVICE_PRESET] ?: "redmi_k" }
 
     val isMediaIslandEnabled: Flow<Boolean> = context.dataStore.data.map { it[KEY_MEDIA_ISLAND] ?: true }

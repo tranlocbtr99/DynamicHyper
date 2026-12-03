@@ -711,7 +711,14 @@ object NotificationPayloadBuilder {
 
     private fun loadIconBitmap(context: Context, icon: Icon): Bitmap? {
         val drawable = icon.loadDrawable(context) ?: return null
-        if (drawable is BitmapDrawable) return drawable.bitmap
+        if (drawable is BitmapDrawable) {
+            val src = drawable.bitmap ?: return null
+            return if (src.config == Bitmap.Config.HARDWARE) {
+                src.copy(Bitmap.Config.ARGB_8888, false)
+            } else {
+                src
+            }
+        }
         val bmp = Bitmap.createBitmap(
             drawable.intrinsicWidth.coerceAtLeast(96),
             drawable.intrinsicHeight.coerceAtLeast(96),

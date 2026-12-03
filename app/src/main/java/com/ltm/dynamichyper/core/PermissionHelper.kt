@@ -156,12 +156,8 @@ object PermissionHelper {
      * thì trả true để không chặn oan người dùng (trạng thái = không xác định).
      */
     fun isFloatingNotificationAllowed(context: Context): Boolean {
-        val op = when {
-            isMiuiOpKnown(context, OP_MIUI_FLOAT_NOTIFICATION) -> OP_MIUI_FLOAT_NOTIFICATION
-            isMiuiOpKnown(context, OP_MIUI_BG_START) -> OP_MIUI_BG_START
-            else -> return true
-        }
-        return isMiuiOpAllowed(context, op)
+        if (!isMiuiOpKnown(context, OP_MIUI_FLOAT_NOTIFICATION)) return true
+        return isMiuiOpAllowed(context, OP_MIUI_FLOAT_NOTIFICATION)
     }
 
     // ================= INTENTS =================
@@ -181,10 +177,14 @@ object PermissionHelper {
             }
             context.startActivity(intent)
         } catch (_: Exception) {
-            val intent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK
+            try {
+                val intent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).apply {
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                }
+                context.startActivity(intent)
+            } catch (_: Exception) {
+                openAppDetailsSettings(context)
             }
-            context.startActivity(intent)
         }
     }
 
@@ -226,16 +226,13 @@ object PermissionHelper {
 
     /**
      * Tắt hoặc Bật thông báo nổi (Floating notification / Heads-up) của app qua Shizuku.
-     * HyperOS 4 dùng op 10033, bản cũ dùng 10020 → set cả hai, thành công nếu ÍT NHẤT một op tồn tại.
+     * Chỉ tác động op 10033 (OP_MIUI_FLOAT_NOTIFICATION); tuyệt đối không động vào op 10020 (chạy nền/màn hình khóa).
      */
     fun setMiuiFloatingNotificationEnabled(packageName: String, enabled: Boolean): Boolean {
         if (!ShizukuEngine.hasShizukuPermission()) return false
         val mode = if (enabled) "allow" else "ignore"
-        val results = listOf(OP_MIUI_FLOAT_NOTIFICATION, OP_MIUI_BG_START).map { op ->
-            val (exit, _) = ShizukuEngine.execCommand("cmd appops set $packageName $op $mode")
-            exit == 0
-        }
-        return results.any { it }
+        val (exit, _) = ShizukuEngine.execCommand("cmd appops set $packageName $OP_MIUI_FLOAT_NOTIFICATION $mode")
+        return exit == 0
     }
 
     /**

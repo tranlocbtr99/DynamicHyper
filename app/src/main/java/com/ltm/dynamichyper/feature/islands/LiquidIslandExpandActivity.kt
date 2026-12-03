@@ -218,17 +218,23 @@ private fun UniversalLiquidExpandContainer(
                 forcedStyle == "weather" -> if (hasAnimatedPro) FullBleedWeatherScene(onOpenApp = onOpenApp) else LaunchedEffect(Unit) { onOpenApp() }
                 forcedStyle == "battery_temp" -> if (hasAnimatedPro) FullBleedBatteryOrChargingScene(null, isChargingMode = false, onOpenApp = onOpenApp) else LaunchedEffect(Unit) { onOpenApp() }
                 forcedStyle == "ram_usage" -> if (hasAnimatedPro) FullBleedRamScene(onOpenApp = onOpenApp) else LaunchedEffect(Unit) { onOpenApp() }
+                forcedStyle == "system_perf" -> if (hasAnimatedPro) FullBleedSystemPerfScene(onOpenApp = onOpenApp) else LaunchedEffect(Unit) { onOpenApp() }
+                forcedStyle == "network_speed" -> if (hasAnimatedPro) FullBleedNetworkScene(onOpenApp = onOpenApp) else LaunchedEffect(Unit) { onOpenApp() }
+                forcedStyle == "clock_alarm" -> if (hasAnimatedPro) FullBleedClockScene(onOpenApp = onOpenApp) else LaunchedEffect(Unit) { onOpenApp() }
                 busSnapshot != null -> {
                     val snap = busSnapshot!!
                     when (snap.kind) {
                         LiquidIslandStateBus.IslandKind.IDLE_WEATHER -> if (hasAnimatedPro) FullBleedWeatherScene(onOpenApp = onOpenApp) else LaunchedEffect(Unit) { onOpenApp() }
                         LiquidIslandStateBus.IslandKind.IDLE_BATTERY -> if (hasAnimatedPro) FullBleedBatteryOrChargingScene(snap, isChargingMode = false, onOpenApp = onOpenApp) else LaunchedEffect(Unit) { onOpenApp() }
                         LiquidIslandStateBus.IslandKind.IDLE_RAM -> if (hasAnimatedPro) FullBleedRamScene(onOpenApp = onOpenApp) else LaunchedEffect(Unit) { onOpenApp() }
+                        LiquidIslandStateBus.IslandKind.IDLE_SYSTEM_PERF -> if (hasAnimatedPro) FullBleedSystemPerfScene(onOpenApp = onOpenApp) else LaunchedEffect(Unit) { onOpenApp() }
+                        LiquidIslandStateBus.IslandKind.IDLE_NETWORK -> if (hasAnimatedPro) FullBleedNetworkScene(onOpenApp = onOpenApp) else LaunchedEffect(Unit) { onOpenApp() }
+                        LiquidIslandStateBus.IslandKind.IDLE_CLOCK -> if (hasAnimatedPro) FullBleedClockScene(onOpenApp = onOpenApp) else LaunchedEffect(Unit) { onOpenApp() }
                         LiquidIslandStateBus.IslandKind.CHARGING -> FullBleedBatteryOrChargingScene(snap, isChargingMode = true, onOpenApp = onOpenApp)
                         LiquidIslandStateBus.IslandKind.MEDIA -> FullBleedMediaScene(snap, onDismiss = { dismissSmooth() })
                         LiquidIslandStateBus.IslandKind.NOTIFICATION -> FullBleedNotificationScene(snap, onDismiss = { dismissSmooth() })
                         LiquidIslandStateBus.IslandKind.NAVIGATION -> FullBleedNavigationScene(snap, onDismiss = { dismissSmooth() })
-                        LiquidIslandStateBus.IslandKind.RIDE -> if (hasAnimatedPro) FullBleedRideScene(snap, onDismiss = { dismissSmooth() }) else LaunchedEffect(Unit) { onOpenApp() }
+                        LiquidIslandStateBus.IslandKind.RIDE -> FullBleedRideScene(snap, onDismiss = { dismissSmooth() })
                         LiquidIslandStateBus.IslandKind.CALL -> FullBleedCallScene(snap, onDismiss = { dismissSmooth() })
                         else -> FullBleedSystemStatusScene(snap, onOpenApp = onOpenApp)
                     }

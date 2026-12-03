@@ -59,6 +59,9 @@ class DynamicNotificationService : NotificationListenerService() {
     private val intentionallyRemovedKeys = ConcurrentHashMap<String, Long>()
     private val activeNativeMediaKeys = ConcurrentHashMap.newKeySet<String>()
 
+    @Volatile
+    private var activeRideKey: String? = null
+
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             val action = intent?.action ?: return
@@ -232,7 +235,7 @@ class DynamicNotificationService : NotificationListenerService() {
         }
 
         if (NavigationIslandManager.isNavNotification(sbn)) {
-            val title = sbn.notification.extras?.getString(Notification.EXTRA_TITLE) ?: ""
+            val title = sbn.notification.extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString() ?: ""
             val content = sbn.notification.extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString() ?: ""
             IdleIslandManager.setBlockerStatic("nav", true)
             NavigationIslandManager.showNavIsland(this, title, content, sbn)
@@ -366,7 +369,8 @@ class DynamicNotificationService : NotificationListenerService() {
             NavigationIslandManager.hideNavIsland(this)
         }
 
-        if (RideTrackerParser.isSupportedRidePackage(sbn.packageName)) {
+        if (sbn.key == activeRideKey) {
+            activeRideKey = null
             IdleIslandManager.setBlockerStatic("ride", false)
             RideIslandManager.hideRideIsland(this)
         }
@@ -534,6 +538,7 @@ class DynamicNotificationService : NotificationListenerService() {
         if (prefs.isRideIslandEnabled.first() && RideTrackerParser.isSupportedRidePackage(sbn.packageName)) {
             val rideState = RideTrackerParser.parseFromNotification(sbn.packageName, title, text)
             if (rideState != null) {
+                activeRideKey = sbn.key
                 RideIslandManager.showRideIsland(this, rideState, sbn.packageName, notif.contentIntent)
                 return
             }

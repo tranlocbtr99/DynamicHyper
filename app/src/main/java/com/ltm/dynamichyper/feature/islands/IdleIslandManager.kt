@@ -104,6 +104,7 @@ class IdleIslandManager(
                 com.ltm.dynamichyper.core.IslandProbe.cancelTrack(IDLE_ISLAND_ID)
                 ShizukuEngine.clearPostedActiveId(IDLE_ISLAND_ID)
                 NotificationManagerCompat.from(context).cancel(IDLE_ISLAND_ID)
+                LiquidIslandStateBus.clearAllIdle()
                 com.ltm.dynamichyper.service.IdleIslandTileService.requestTileUpdate(context)
             } catch (e: Exception) {
                 Log.e(TAG, "Error hiding idle island: ${e.message}")
@@ -314,6 +315,9 @@ class IdleIslandManager(
                     "weather" -> LiquidIslandStateBus.IslandKind.IDLE_WEATHER
                     "battery_temp" -> LiquidIslandStateBus.IslandKind.IDLE_BATTERY
                     "ram_usage" -> LiquidIslandStateBus.IslandKind.IDLE_RAM
+                    "system_perf" -> LiquidIslandStateBus.IslandKind.IDLE_SYSTEM_PERF
+                    "network_speed" -> LiquidIslandStateBus.IslandKind.IDLE_NETWORK
+                    "clock_alarm" -> LiquidIslandStateBus.IslandKind.IDLE_CLOCK
                     else -> LiquidIslandStateBus.IslandKind.IDLE_MINIMAL
                 }
                 LiquidIslandStateBus.publish(
@@ -344,8 +348,9 @@ class IdleIslandManager(
          * width=4 -> 0 ký tự (ôm sát nốt ruồi); width=10 -> 2 ký tự mỗi bên; width=20 -> 5 ký tự mỗi bên.
          */
         internal fun computeMinimalSidePad(width: Int): String {
-            val effectiveWidth = if (width > 0) width else 10
-            val thinCount = ((effectiveWidth - 2) / 3).coerceIn(0, 5)
+            val effectiveWidth = if (width > 0) width else 6
+            if (effectiveWidth <= 4) return ""
+            val thinCount = ((effectiveWidth - 3) / 4).coerceIn(0, 4)
             return if (thinCount > 0) "\u2009".repeat(thinCount) else ""
         }
 

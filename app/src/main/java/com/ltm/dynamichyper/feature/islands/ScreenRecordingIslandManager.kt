@@ -19,6 +19,8 @@ object ScreenRecordingIslandManager {
     private const val TAG = "DynamicHyper:Record"
     const val RECORDING_NOTIFICATION_ID = 8886
     private const val PIC_RED_DOT = "screen_recording_dot"
+    @Volatile
+    private var recordingStartedAtMs: Long = 0L
 
     fun isScreenRecordingNotification(sbn: StatusBarNotification): Boolean {
         return sbn.packageName == "com.miui.screenrecorder" &&
@@ -117,7 +119,7 @@ object ScreenRecordingIslandManager {
                 }
                 $textButtonsJson
               },
-              "isShowNotification": false
+              "isShowNotification": true
             }
             """.trimIndent()
 
@@ -148,13 +150,21 @@ object ScreenRecordingIslandManager {
                 notificationId = RECORDING_NOTIFICATION_ID
             )
 
+            if (recordingStartedAtMs == 0L) {
+                recordingStartedAtMs = System.currentTimeMillis()
+            }
             IdleIslandManager.setBlockerStatic("record", true)
             LiquidIslandStateBus.publish(
                 LiquidIslandStateBus.IslandSnapshot(
                     kind = LiquidIslandStateBus.IslandKind.RECORDING,
                     title = "Đang quay màn hình",
                     subtitle = "Hệ thống đang ghi hình trực tiếp",
-                    badgeText = "REC"
+                    badgeText = "REC",
+                    accentHex = "#FF3B30",
+                    contentIntent = sbn?.notification?.contentIntent,
+                    primaryActionLabel = if (stopAction?.actionIntent != null) "Dừng quay" else "Mở trình quay",
+                    primaryActionIntent = stopAction?.actionIntent ?: sbn?.notification?.contentIntent,
+                    timestampMs = recordingStartedAtMs
                 )
             )
             IslandTapInterceptor.sync(context)
@@ -165,6 +175,7 @@ object ScreenRecordingIslandManager {
     }
 
     fun hideRecordingIsland(context: Context) {
+        recordingStartedAtMs = 0L
         com.ltm.dynamichyper.core.IslandProbe.cancelTrack(RECORDING_NOTIFICATION_ID)
         com.ltm.dynamichyper.core.ShizukuEngine.clearPostedActiveId(RECORDING_NOTIFICATION_ID)
         try {

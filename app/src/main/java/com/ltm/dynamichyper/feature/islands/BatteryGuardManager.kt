@@ -152,15 +152,17 @@ object BatteryGuardManager {
                 put("title", title)
                 put("content", content)
             })
-            paramV2.put("actions", JSONArray().apply {
+            paramV2.put("textButton", JSONArray().apply {
                 put(JSONObject().apply {
                     put("type", 1)
                     put("action", "miui.focus.action_guard_ok")
+                    put("actionIntent", "miui.focus.action_guard_ok")
+                    put("actionIntentType", 1)
                     put("actionTitle", "Đã hiểu")
                 })
             })
             root.put("param_v2", paramV2)
-            root.put("isShowNotification", false)
+            root.put("isShowNotification", true)
 
             val notif = FocusProtocolHelper.buildFocusNotification(
                 context = context,

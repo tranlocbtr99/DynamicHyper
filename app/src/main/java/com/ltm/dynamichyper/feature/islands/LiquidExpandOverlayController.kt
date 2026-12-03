@@ -112,12 +112,16 @@ object LiquidExpandOverlayController {
     }
 
     private fun showOnMain(appCtx: Context, forcedStyle: String?) {
+        val wasClosing = dismissTokenState > 0
         currentForcedStyle = forcedStyle
         dismissTokenState = 0
         openedAtUptimeMs = android.os.SystemClock.uptimeMillis()
-        if (rootContainer != null) {
+        if (rootContainer != null && !wasClosing) {
             // Đã mở sẵn -> chỉ cập nhật nội dung tại chỗ, không tạo lại cửa sổ
             return
+        }
+        if (rootContainer != null && wasClosing) {
+            detachInternal()
         }
 
         val wm = appCtx.getSystemService(Context.WINDOW_SERVICE) as? WindowManager ?: return
@@ -290,7 +294,10 @@ private fun FloatingLiquidExpandCard(
         (forcedStyle == null && (busSnapshot == null ||
             busSnapshot?.kind == LiquidIslandStateBus.IslandKind.IDLE_WEATHER ||
             busSnapshot?.kind == LiquidIslandStateBus.IslandKind.IDLE_BATTERY ||
-            busSnapshot?.kind == LiquidIslandStateBus.IslandKind.IDLE_RAM)))
+            busSnapshot?.kind == LiquidIslandStateBus.IslandKind.IDLE_RAM ||
+            busSnapshot?.kind == LiquidIslandStateBus.IslandKind.IDLE_SYSTEM_PERF ||
+            busSnapshot?.kind == LiquidIslandStateBus.IslandKind.IDLE_NETWORK ||
+            busSnapshot?.kind == LiquidIslandStateBus.IslandKind.IDLE_CLOCK)))
 
     var activeSceneIndex by remember(forcedStyle) {
         val idx = when (forcedStyle) {
@@ -298,6 +305,9 @@ private fun FloatingLiquidExpandCard(
             else -> when (busSnapshot?.kind) {
                 LiquidIslandStateBus.IslandKind.IDLE_BATTERY -> 1
                 LiquidIslandStateBus.IslandKind.IDLE_RAM -> 2
+                LiquidIslandStateBus.IslandKind.IDLE_SYSTEM_PERF -> 3
+                LiquidIslandStateBus.IslandKind.IDLE_NETWORK -> 4
+                LiquidIslandStateBus.IslandKind.IDLE_CLOCK -> 5
                 else -> 0
             }
         }
@@ -429,7 +439,7 @@ private fun FloatingLiquidExpandCard(
                     LiquidIslandStateBus.IslandKind.MEDIA -> FullBleedMediaScene(snap, onDismiss = { dismissSmooth() })
                     LiquidIslandStateBus.IslandKind.NOTIFICATION -> FullBleedNotificationScene(snap, onDismiss = { dismissSmooth() })
                     LiquidIslandStateBus.IslandKind.NAVIGATION -> FullBleedNavigationScene(snap, tiltX, touchPos, touchTriggerId, onDismiss = { dismissSmooth() })
-                    LiquidIslandStateBus.IslandKind.RIDE -> if (hasAnimatedPro) FullBleedRideScene(snap, tiltX, touchPos, touchTriggerId, onDismiss = { dismissSmooth() }) else onOpenApp()
+                    LiquidIslandStateBus.IslandKind.RIDE -> FullBleedRideScene(snap, tiltX, touchPos, touchTriggerId, onDismiss = { dismissSmooth() })
                     LiquidIslandStateBus.IslandKind.CALL -> FullBleedCallScene(snap, onDismiss = { dismissSmooth() })
                     else -> if (snap != null) FullBleedSystemStatusScene(snap, onOpenApp = onOpenApp) else FullBleedWeatherScene(tiltX, touchPos, touchTriggerId, onOpenApp)
                 }

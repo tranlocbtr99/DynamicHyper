@@ -41,7 +41,7 @@ object AppIntegrityGuard {
     )
 
     @Volatile
-    private var cachedSealValid: Boolean? = null
+    private var cachedCertValid: Boolean? = null
 
     internal fun decodeXor(encoded: IntArray, seed: Int): String {
         val out = ByteArray(encoded.size)
@@ -62,10 +62,8 @@ object AppIntegrityGuard {
      * - Kiểm tra không bị gắn Debugger / Frida / Xposed trên bản Release.
      */
     fun verifyRuntimeSeal(context: Context): Boolean {
-        cachedSealValid?.let { return it }
-        val ok = verifyApkSignature(context) && !isTamperedRuntime()
-        cachedSealValid = ok
-        return ok
+        val certOk = cachedCertValid ?: verifyApkSignature(context).also { cachedCertValid = it }
+        return certOk && !isTamperedRuntime()
     }
 
     private fun verifyApkSignature(context: Context): Boolean {

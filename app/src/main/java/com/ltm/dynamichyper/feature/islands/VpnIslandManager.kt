@@ -155,7 +155,7 @@ class VpnIslandManager(private val context: Context) {
                   }
                 }
               },
-              "isShowNotification": false
+              "isShowNotification": true
             }
             """.trimIndent()
 
@@ -185,6 +185,16 @@ class VpnIslandManager(private val context: Context) {
             )
 
             IdleIslandManager.setBlockerStatic("vpn", true)
+            LiquidIslandStateBus.publish(
+                LiquidIslandStateBus.IslandSnapshot(
+                    kind = LiquidIslandStateBus.IslandKind.VPN,
+                    title = "VPN Bảo Mật",
+                    subtitle = "Đang bảo vệ lưu lượng mạng",
+                    badgeText = "VPN",
+                    accentHex = "#30D158"
+                )
+            )
+            IslandTapInterceptor.sync(context)
             com.ltm.dynamichyper.core.FocusProtocolHelper.postNotificationSafely(context, VPN_NOTIFICATION_ID, notification)
         } catch (e: Exception) {
             Log.e(TAG, "Failed to show VPN island: ${e.message}")

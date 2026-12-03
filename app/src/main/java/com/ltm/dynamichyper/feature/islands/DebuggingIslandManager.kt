@@ -16,7 +16,7 @@ import org.json.JSONObject
  * Hiển thị Đảo Động khi thiết bị bật USB Debugging hoặc Wireless Debugging
  */
 object DebuggingIslandManager {
-    const val DEBUGGING_ISLAND_ID = 8886
+    const val DEBUGGING_ISLAND_ID = 8912
     private const val PIC_DEBUG_ICON = "debug_bug"
     private const val TAG = "DynamicHyper:Debug"
 
@@ -34,7 +34,7 @@ object DebuggingIslandManager {
             paramV2.put("ticker", "$title: $content")
             paramV2.put("timeout", 86400000)
             paramV2.put("enableFloat", false)
-            paramV2.put("isShowNotification", true)
+            paramV2.put("isShowNotification", false)
             paramV2.put("islandFirstFloat", false)
             paramV2.put("reopen", true)
 
@@ -86,7 +86,7 @@ object DebuggingIslandManager {
 
             paramV2.put("param_island", paramIsland)
             root.put("param_v2", paramV2)
-            root.put("isShowNotification", false)
+            root.put("isShowNotification", true)
 
             val debugBmp = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888).apply {
                 val canvas = Canvas(this)
@@ -126,6 +126,8 @@ object DebuggingIslandManager {
     }
 
     fun hideDebuggingIsland(context: Context) {
+        com.ltm.dynamichyper.core.IslandProbe.cancelTrack(DEBUGGING_ISLAND_ID)
+        com.ltm.dynamichyper.core.ShizukuEngine.clearPostedActiveId(DEBUGGING_ISLAND_ID)
         try {
             NotificationManagerCompat.from(context).cancel(DEBUGGING_ISLAND_ID)
         } catch (_: Exception) {}

@@ -28,6 +28,9 @@ object LiquidIslandStateBus {
         IDLE_WEATHER(20),
         IDLE_BATTERY(20),
         IDLE_RAM(20),
+        IDLE_SYSTEM_PERF(20),
+        IDLE_NETWORK(20),
+        IDLE_CLOCK(20),
         IDLE_MINIMAL(10)
     }
 

@@ -166,15 +166,17 @@ class TorchIslandManager(
                 put("title", "Đèn pin đang bật")
                 put("content", "Chạm Tắt đèn để tắt nhanh")
             })
-            paramV2.put("actions", JSONArray().apply {
+            paramV2.put("textButton", JSONArray().apply {
                 put(JSONObject().apply {
                     put("type", 1)
                     put("action", "miui.focus.action_torch_off")
+                    put("actionIntent", "miui.focus.action_torch_off")
+                    put("actionIntentType", 1)
                     put("actionTitle", "Tắt đèn")
                 })
             })
             root.put("param_v2", paramV2)
-            root.put("isShowNotification", false)
+            root.put("isShowNotification", true)
 
             val notification = FocusProtocolHelper.buildFocusNotification(
                 context = context,

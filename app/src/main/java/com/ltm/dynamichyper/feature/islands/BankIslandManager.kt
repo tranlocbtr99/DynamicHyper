@@ -120,7 +120,7 @@ object BankIslandManager {
                 put("content", event.maskedSummary)
             })
             root.put("param_v2", paramV2)
-            root.put("isShowNotification", false)
+            root.put("isShowNotification", true)
 
             val notification = FocusProtocolHelper.buildFocusNotification(
                 context = context,

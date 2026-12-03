@@ -195,6 +195,29 @@ class MediaIslandManager(
         }
     }
 
+    private fun publishMediaSnapshot() {
+        LiquidIslandStateBus.publish(
+            LiquidIslandStateBus.IslandSnapshot(
+                kind = LiquidIslandStateBus.IslandKind.MEDIA,
+                title = currentTitle,
+                subtitle = currentArtist,
+                accentHex = currentAccentHex,
+                packageName = activePackage ?: "",
+                artwork = vinylFrames.firstOrNull(),
+                isPlaying = isPlaying,
+                contentIntent = activeContentIntent,
+                onMediaPrev = { try { mediaController?.transportControls?.skipToPrevious() } catch (_: Throwable) {} },
+                onMediaPlayPause = {
+                    try {
+                        val tc = mediaController?.transportControls
+                        if (isPlaying) tc?.pause() else tc?.play()
+                    } catch (_: Throwable) {}
+                },
+                onMediaNext = { try { mediaController?.transportControls?.skipToNext() } catch (_: Throwable) {} }
+            )
+        )
+    }
+
     private fun inferIsPlaying(sbn: StatusBarNotification, ctrl: MediaController?): Boolean {
         val pbState = ctrl?.playbackState?.state
         if (pbState != null) {
@@ -250,6 +273,7 @@ class MediaIslandManager(
                         isPlaying = nowPlaying
                         scope.launch(Dispatchers.Default) {
                             if (activeSbnKey != null) {
+                                publishMediaSnapshot()
                                 dispatchCurrentFrame(skipProbe = true)
                                 restartSpinLoopIfNeeded()
                             }
@@ -412,7 +436,7 @@ class MediaIslandManager(
 
         val jsonParam = JSONObject().apply {
             put("param_v2", paramV2)
-            put("isShowNotification", false)
+            put("isShowNotification", true)
         }.toString()
 
         val notif = FocusProtocolHelper.buildFocusNotification(

@@ -392,7 +392,7 @@ class ChargingIslandManager(
         paramV2.put("iconTextInfo", iconTextInfo)
 
         root.put("param_v2", paramV2)
-        root.put("isShowNotification", false)
+        root.put("isShowNotification", true)
 
         val jsonParam = root.toString()
 

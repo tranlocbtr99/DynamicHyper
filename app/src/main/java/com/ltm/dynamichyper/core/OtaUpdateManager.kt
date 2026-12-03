@@ -191,12 +191,13 @@ object OtaUpdateManager {
                     val releases = JsonParser.parseString(json).asJsonArray
                     if (releases.size() == 0) return@withContext null
                     var chosen = releases[0].asJsonObject
+                    var bestVer = chosen.get("tag_name")?.asString?.removePrefix("v") ?: ""
                     for (rel in releases) {
                         val relObj = rel.asJsonObject
-                        val t = relObj.get("tag_name")?.asString ?: ""
-                        if (t.contains("beta", ignoreCase = true)) {
+                        val tag = relObj.get("tag_name")?.asString?.removePrefix("v") ?: ""
+                        if (tag.isNotBlank() && isNewerVersion(bestVer, tag)) {
                             chosen = relObj
-                            break
+                            bestVer = tag
                         }
                     }
                     chosen
@@ -266,7 +267,7 @@ object OtaUpdateManager {
         }
     }
 
-    private fun isNewerVersion(current: String, latest: String): Boolean {
+    internal fun isNewerVersion(current: String, latest: String): Boolean {
         if (latest.isBlank()) return false
         if (current == latest) return false
 
@@ -291,8 +292,8 @@ object OtaUpdateManager {
         if (curIsBeta && !latIsBeta) return true
         if (!curIsBeta && latIsBeta) return false
         if (curIsBeta && latIsBeta) {
-            val curBetaNum = current.substringAfter("beta", "").filter { it.isDigit() }.toIntOrNull() ?: 0
-            val latBetaNum = latest.substringAfter("beta", "").filter { it.isDigit() }.toIntOrNull() ?: 0
+            val curBetaNum = current.lowercase().substringAfter("beta", "").filter { it.isDigit() }.toIntOrNull() ?: 0
+            val latBetaNum = latest.lowercase().substringAfter("beta", "").filter { it.isDigit() }.toIntOrNull() ?: 0
             return latBetaNum > curBetaNum
         }
 

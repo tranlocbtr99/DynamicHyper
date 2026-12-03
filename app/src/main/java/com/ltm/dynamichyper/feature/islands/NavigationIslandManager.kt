@@ -112,7 +112,7 @@ object NavigationIslandManager {
                 put("content", content.ifBlank { "Đang dẫn đường..." })
             })
             root.put("param_v2", paramV2)
-            root.put("isShowNotification", false)
+            root.put("isShowNotification", true)
 
             val navBmp = extractMapsTurnBitmap(context, sbn) ?: createDefaultNavBitmap()
             val pics = mapOf(
@@ -219,6 +219,7 @@ object NavigationIslandManager {
     }
 
     fun hideNavIsland(context: Context) {
+        IdleIslandManager.setBlockerStatic("nav", false)
         LiquidIslandStateBus.clear(LiquidIslandStateBus.IslandKind.NAVIGATION)
         com.ltm.dynamichyper.core.IslandProbe.cancelTrack(NAV_ISLAND_ID)
         com.ltm.dynamichyper.core.ShizukuEngine.clearPostedActiveId(NAV_ISLAND_ID)

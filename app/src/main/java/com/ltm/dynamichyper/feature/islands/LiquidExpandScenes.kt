@@ -1365,12 +1365,67 @@ fun FullBleedSystemStatusScene(
                 SceneCornerIcon(Icons.AutoMirrored.Filled.OpenInNew, Color.White.copy(alpha = 0.85f), onOpenApp)
             }
 
-            Text(
-                text = snapshot.subtitle.ifBlank { "Vuốt lên để thu gọn về nốt ruồi" },
-                color = TextSecondary,
-                fontSize = 13.sp,
-                maxLines = 2
-            )
+            if (snapshot.kind == LiquidIslandStateBus.IslandKind.RECORDING) {
+                var elapsedSec by remember(snapshot.timestampMs) {
+                    mutableLongStateOf(((System.currentTimeMillis() - snapshot.timestampMs).coerceAtLeast(0L)) / 1000L)
+                }
+                LaunchedEffect(snapshot.timestampMs) {
+                    while (true) {
+                        elapsedSec = ((System.currentTimeMillis() - snapshot.timestampMs).coerceAtLeast(0L)) / 1000L
+                        kotlinx.coroutines.delay(1000L)
+                    }
+                }
+                val mm = elapsedSec / 60L
+                val ss = elapsedSec % 60L
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column {
+                        Text(
+                            text = String.format("%02d:%02d", mm, ss),
+                            color = Color.White,
+                            fontSize = 26.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = snapshot.subtitle.ifBlank { "Hệ thống đang ghi hình" },
+                            color = TextSecondary,
+                            fontSize = 11.5.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    val stopIntent = snapshot.primaryActionIntent ?: snapshot.contentIntent
+                    if (stopIntent != null) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(CoralRed.copy(alpha = 0.25f))
+                                .border(1.dp, CoralRed.copy(alpha = 0.7f), RoundedCornerShape(14.dp))
+                                .liquidPress {
+                                    try { stopIntent.send() } catch (_: Throwable) {}
+                                }
+                                .padding(horizontal = 14.dp, vertical = 9.dp)
+                        ) {
+                            Text(
+                                text = snapshot.primaryActionLabel ?: "Dừng quay",
+                                color = Color.White,
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+            } else {
+                Text(
+                    text = snapshot.subtitle.ifBlank { "Vuốt lên để thu gọn về nốt ruồi" },
+                    color = TextSecondary,
+                    fontSize = 13.sp,
+                    maxLines = 2
+                )
+            }
         }
     }
 }

@@ -286,7 +286,7 @@ class BluetoothIslandManager(
         })
 
         root.put("param_v2", paramV2)
-        root.put("isShowNotification", false)
+        root.put("isShowNotification", true)
 
         val btBmp = createHeadphonesBitmap(isDisconnected, batteryPercent)
         val pics = mapOf(
