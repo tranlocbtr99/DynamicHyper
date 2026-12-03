@@ -178,8 +178,9 @@ object FocusProtocolHelper {
     internal fun shouldAttachPromotedLiveUpdate(
         enablePromotedLiveUpdate: Boolean,
         isChinaRom: Boolean,
+        hasShizukuOrOneTime: Boolean,
         sdkInt: Int
-    ): Boolean = enablePromotedLiveUpdate && isChinaRom && sdkInt >= 36
+    ): Boolean = enablePromotedLiveUpdate && isChinaRom && !hasShizukuOrOneTime && sdkInt >= 36
 
     fun canPostPromotedNotifications(context: Context): Boolean {
         if (Build.VERSION.SDK_INT < 36) return false
@@ -224,18 +225,19 @@ object FocusProtocolHelper {
         subText: String? = null,
         inboxLines: List<String> = emptyList(),
         deleteIntent: android.app.PendingIntent? = null,
-        tickerOverride: String? = null
+        tickerOverride: String? = null,
+        smallIconBitmap: Bitmap? = null
     ): Notification {
         // Luôn đảm bảo Channel được khởi tạo với IMPORTANCE_HIGH trước khi build
         setupChannel(context)
         // Chẩn đoán cổng Focus Island (ghi log một lần)
         if (!gateLogged) focusGate(context)
 
-        // Trên Android 16+ (SDK 36+) China ROM, SystemUI FocusPlugin kiểm tra whitelist chữ ký cho miui.focus kể cả khi bật Shizuku,
-        // nên luôn bật kèm Android 16 Promoted Live Updates cho các đảo sự kiện (trừ Đảo Chờ / Media đặt enablePromotedLiveUpdate = false).
+        val hasShizukuOrOneTime = ShizukuEngine.hasShizukuPermission() || ShizukuEngine.isOneTimeOptimizationActive(context)
         val needsNativeLiveUpdateFallback = shouldAttachPromotedLiveUpdate(
             enablePromotedLiveUpdate = enablePromotedLiveUpdate,
             isChinaRom = RomDiagnostics.isChinaRom(),
+            hasShizukuOrOneTime = hasShizukuOrOneTime,
             sdkInt = Build.VERSION.SDK_INT
         )
         val effectiveOngoing = isOngoing || needsNativeLiveUpdateFallback
@@ -245,7 +247,13 @@ object FocusProtocolHelper {
 
         fun createBuilder(includeRichStyle: Boolean): NotificationCompat.Builder {
             val b = NotificationCompat.Builder(context, CHANNEL_ID)
-                .setSmallIcon(smallIconRes)
+                .apply {
+                    if (smallIconBitmap != null) {
+                        setSmallIcon(androidx.core.graphics.drawable.IconCompat.createWithBitmap(smallIconBitmap))
+                    } else {
+                        setSmallIcon(smallIconRes)
+                    }
+                }
                 .setContentTitle(title)
                 .setContentText(content)
                 .setPriority(priority)

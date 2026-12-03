@@ -41,6 +41,7 @@ class IdleIslandManager(
         private const val PIC_IDLE_SMALL = "idle_small"
         private const val PIC_IDLE_LEFT = "idle_left"
         private const val PIC_HIDDEN = "hidden_pixel"
+        private const val PIC_SPACER = "idle_spacer"
         private const val REASSERT_DELAY_MS = 450L
         private const val TAG = "DynamicHyper_Idle"
 
@@ -231,6 +232,7 @@ class IdleIslandManager(
                 val jsonParam = buildIdleJson(
                     style = effectiveStyle,
                     sidePad = sidePad,
+                    effectiveWidth = effectiveWidth,
                     pillRightText = pillRightText,
                     notifTitle = notifTitle,
                     notifContent = notifContent,
@@ -242,11 +244,13 @@ class IdleIslandManager(
                 val dotBmp = IdleIslandRenderer.renderIdleDotBitmap(context, effectiveStyle)
                 val smallBmp = if (effectiveStyle == "minimal") FocusProtocolHelper.HIDDEN_PIXEL_BITMAP else dotBmp
                 val bigWidgetBmp = IdleIslandRenderer.renderBigWidgetIcon(context, effectiveStyle)
+                val spacerBmp = IdleIslandRenderer.renderWidthSpacerBitmap(effectiveWidth)
                 val pics = mapOf(
                     PIC_IDLE_DOT to dotBmp,
                     PIC_IDLE_SMALL to smallBmp,
                     PIC_IDLE_LEFT to bigWidgetBmp,
-                    PIC_HIDDEN to FocusProtocolHelper.HIDDEN_PIXEL_BITMAP
+                    PIC_HIDDEN to FocusProtocolHelper.HIDDEN_PIXEL_BITMAP,
+                    PIC_SPACER to spacerBmp
                 )
 
                 val isAnimatedStyle = isProAnimatedStyle(effectiveStyle)
@@ -357,6 +361,7 @@ class IdleIslandManager(
         private fun buildIdleJson(
             style: String,
             sidePad: String,
+            effectiveWidth: Int,
             pillRightText: String,
             notifTitle: String,
             notifContent: String,
@@ -366,11 +371,15 @@ class IdleIslandManager(
         ): String {
             val isMinimal = style == "minimal"
             val isGreenDot = style == "green_dot"
+            val useWidthSpacer = (isMinimal || isGreenDot) && effectiveWidth > 2
 
             // Luôn gắn picInfo hợp lệ cho cả trạng thái mở khóa & khóa màn hình để HyperOS FocusPlugin
             // không bao giờ fallback sang viên thuốc mặc định hiện smallIcon + "Dynamic..."
-            val leftPic = if (isMinimal) "miui.focus.pic_$PIC_HIDDEN" else "miui.focus.pic_$PIC_IDLE_DOT"
-            val leftTitle = if (isMinimal) sidePad else ""
+            val leftPic = when {
+                isMinimal && useWidthSpacer -> "miui.focus.pic_$PIC_SPACER"
+                isMinimal -> "miui.focus.pic_$PIC_HIDDEN"
+                else -> "miui.focus.pic_$PIC_IDLE_DOT"
+            }
 
             val leftInfo = JSONObject().apply {
                 put("type", 1)
@@ -379,27 +388,35 @@ class IdleIslandManager(
                     put("pic", leftPic)
                 })
                 put("textInfo", JSONObject().apply {
-                    put("title", leftTitle)
+                    put("title", "")
                     put("content", "")
                     put("showHighlightColor", false)
                 })
             }
 
-            // Chỉ gắn imageTextInfoRight khi thực sự có chữ hoặc padding bên phải; KHÔNG gắn picInfo ẩn để tránh thừa 24dp bên phải
-            val rightTitle = when {
-                pillRightText.isNotBlank() -> pillRightText
-                isMinimal -> sidePad
-                else -> ""
-            }
+            // Với minimal/green_dot khi width > 2, gắn Spacer Bitmap ở bên phải để kéo dãn chiều dài thực sự.
             val bigIslandArea = JSONObject().apply {
                 put("imageTextInfoLeft", leftInfo)
-                if (rightTitle.isNotEmpty()) {
+                if (pillRightText.isNotBlank()) {
                     put("imageTextInfoRight", JSONObject().apply {
                         put("type", 1)
                         put("textInfo", JSONObject().apply {
-                            put("title", rightTitle)
+                            put("title", pillRightText)
                             put("content", "")
-                            put("showHighlightColor", pillRightText.isNotBlank())
+                            put("showHighlightColor", true)
+                        })
+                    })
+                } else if (useWidthSpacer) {
+                    put("imageTextInfoRight", JSONObject().apply {
+                        put("type", 1)
+                        put("picInfo", JSONObject().apply {
+                            put("type", 1)
+                            put("pic", "miui.focus.pic_$PIC_SPACER")
+                        })
+                        put("textInfo", JSONObject().apply {
+                            put("title", "")
+                            put("content", "")
+                            put("showHighlightColor", false)
                         })
                     })
                 }

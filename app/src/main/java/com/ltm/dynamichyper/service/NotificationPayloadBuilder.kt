@@ -234,6 +234,7 @@ object NotificationPayloadBuilder {
             )
         } else null
 
+        val appSmallIconBmp = extractAppIconSmallBitmap(context, sbn.packageName)
         return FocusProtocolHelper.buildFocusNotification(
             context = context,
             title = title,
@@ -245,13 +246,28 @@ object NotificationPayloadBuilder {
             onlyAlertOnce = !isNewMessage && !isAlarm,
             contentIntent = wrappedContentIntent,
             actionsMap = actionsMap,
+            enablePromotedLiveUpdate = false,
             largeIcon = avatarBmp,
             keepIslandOnLockscreen = isAlarm || isNewMessage,
             notificationId = dynamicIslandId,
             subText = appLabel,
             inboxLines = cleanedHistory,
-            deleteIntent = deletePendingIntent
+            deleteIntent = deletePendingIntent,
+            smallIconBitmap = appSmallIconBmp
         )
+    }
+
+    private fun extractAppIconSmallBitmap(context: Context, packageName: String): Bitmap? {
+        return try {
+            val drawable = context.packageManager.getApplicationIcon(packageName)
+            val bmp = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bmp)
+            drawable.setBounds(0, 0, 64, 64)
+            drawable.draw(canvas)
+            createCircularBitmap(bmp)
+        } catch (_: Throwable) {
+            null
+        }
     }
 
     /**
