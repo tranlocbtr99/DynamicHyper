@@ -199,7 +199,7 @@ class RingerIslandManager(
         })
 
         root.put("param_v2", paramV2)
-        root.put("isShowNotification", false)
+        root.put("isShowNotification", true)
 
         val ringerBmp = createRingerBitmap(mode, startColor, endColor)
         val pics = mapOf(

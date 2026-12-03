@@ -175,6 +175,31 @@ object FocusProtocolHelper {
         return km?.isKeyguardLocked == true
     }
 
+    internal fun shouldAttachPromotedLiveUpdate(
+        enablePromotedLiveUpdate: Boolean,
+        isChinaRom: Boolean,
+        sdkInt: Int
+    ): Boolean = enablePromotedLiveUpdate && isChinaRom && sdkInt >= 36
+
+    fun canPostPromotedNotifications(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT < 36) return false
+        return try {
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            nm.canPostPromotedNotifications()
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    fun isNotificationPromotable(notification: Notification): Boolean {
+        if (Build.VERSION.SDK_INT < 36) return false
+        return try {
+            notification.hasPromotableCharacteristics()
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
     /**
      * Builds a Xiaomi Focus Notification directly with custom extras.
      */
@@ -206,89 +231,94 @@ object FocusProtocolHelper {
         // Chẩn đoán cổng Focus Island (ghi log một lần)
         if (!gateLogged) focusGate(context)
 
-        // Kiểm tra xem thiết bị có đang ở trạng thái China ROM chưa từng kích hoạt Shizuku hay không.
-        // Lưu ý: Đảo Chờ (enablePromotedLiveUpdate = false) TUYỆT ĐỐI KHÔNG bật PromotedOngoing hay shortCriticalText
-        // để tránh hiện chip chữ tràn lan trên thanh trạng thái.
-        val needsNativeLiveUpdateFallback = enablePromotedLiveUpdate &&
-            RomDiagnostics.isChinaRom() &&
-            !ShizukuEngine.hasShizukuPermission() &&
-            !ShizukuEngine.isOneTimeOptimizationActive(context)
+        // Trên Android 16+ (SDK 36+) China ROM, SystemUI FocusPlugin kiểm tra whitelist chữ ký cho miui.focus kể cả khi bật Shizuku,
+        // nên luôn bật kèm Android 16 Promoted Live Updates cho các đảo sự kiện (trừ Đảo Chờ / Media đặt enablePromotedLiveUpdate = false).
+        val needsNativeLiveUpdateFallback = shouldAttachPromotedLiveUpdate(
+            enablePromotedLiveUpdate = enablePromotedLiveUpdate,
+            isChinaRom = RomDiagnostics.isChinaRom(),
+            sdkInt = Build.VERSION.SDK_INT
+        )
         val effectiveOngoing = isOngoing || needsNativeLiveUpdateFallback
 
         // Gán groupKey độc lập cho từng thông báo để chặn hoàn toàn HyperOS AUTOGROUP_SUMMARY (g:Aggregate_AlertingSection)
         val uniqueGroupKey = "dh_focus_${notificationId ?: title.hashCode()}"
 
-        val builder = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(smallIconRes)
-            .setContentTitle(title)
-            .setContentText(content)
-            .setPriority(priority)
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .setOngoing(effectiveOngoing)
-            .setOnlyAlertOnce(onlyAlertOnce)
-            .setSilent(isSilent)
-            .setGroup(uniqueGroupKey)
-            .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_ALL)
+        fun createBuilder(includeRichStyle: Boolean): NotificationCompat.Builder {
+            val b = NotificationCompat.Builder(context, CHANNEL_ID)
+                .setSmallIcon(smallIconRes)
+                .setContentTitle(title)
+                .setContentText(content)
+                .setPriority(priority)
+                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                .setOngoing(effectiveOngoing)
+                .setOnlyAlertOnce(onlyAlertOnce)
+                .setSilent(isSilent)
+                .setGroup(uniqueGroupKey)
+                .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_ALL)
 
-        if (!subText.isNullOrBlank()) {
-            builder.setSubText(subText)
-        }
-        if (inboxLines.size > 1) {
-            val inbox = NotificationCompat.InboxStyle()
-                .setBigContentTitle("$title (${inboxLines.size} tin mới)")
-            inboxLines.forEach { inbox.addLine("• $it") }
-            if (!subText.isNullOrBlank()) inbox.setSummaryText(subText)
-            builder.setStyle(inbox)
-        } else if (content.length > 48) {
-            builder.setStyle(NotificationCompat.BigTextStyle().bigText(content))
-        }
-
-        if (needsNativeLiveUpdateFallback) {
-            val shortCritical = buildShortCriticalText(title, content)
-            builder.setRequestPromotedOngoing(true)
-            builder.setShortCriticalText(shortCritical)
-        }
-
-        if (contentIntent != null) {
-            builder.setContentIntent(contentIntent)
-        }
-        if (deleteIntent != null) {
-            builder.setDeleteIntent(deleteIntent)
-        }
-        if (largeIcon != null) {
-            builder.setLargeIcon(largeIcon)
-        }
-
-        // Build miui.focus.pics bundle
-        if (pics.isNotEmpty()) {
-            val picsBundle = Bundle()
-            for ((key, bmp) in pics) {
-                picsBundle.putParcelable("miui.focus.pic_$key", Icon.createWithBitmap(bmp))
+            if (!subText.isNullOrBlank()) {
+                b.setSubText(subText)
             }
-            val resourceBundle = Bundle()
-            resourceBundle.putBundle("miui.focus.pics", picsBundle)
-            builder.addExtras(resourceBundle)
-        }
-
-        // Build miui.focus.actions bundle for Action Buttons & Quick Reply (luôn chuẩn Notification.Action)
-        if (actionsMap.isNotEmpty()) {
-            val actionsBundle = Bundle()
-            for ((key, act) in actionsMap) {
-                when (act) {
-                    is Notification.Action -> actionsBundle.putParcelable(key, act)
-                    is android.app.PendingIntent -> {
-                        val wrappedAction = Notification.Action.Builder(
-                            Icon.createWithResource(context, smallIconRes),
-                            "Action",
-                            act
-                        ).build()
-                        actionsBundle.putParcelable(key, wrappedAction)
-                    }
+            if (includeRichStyle) {
+                if (inboxLines.size > 1) {
+                    val inbox = NotificationCompat.InboxStyle()
+                        .setBigContentTitle("$title (${inboxLines.size} tin mới)")
+                    inboxLines.forEach { inbox.addLine("• $it") }
+                    if (!subText.isNullOrBlank()) inbox.setSummaryText(subText)
+                    b.setStyle(inbox)
+                } else if (content.length > 48) {
+                    b.setStyle(NotificationCompat.BigTextStyle().bigText(content))
                 }
             }
-            val actResourceBundle = Bundle()
-            actResourceBundle.putBundle("miui.focus.actions", actionsBundle)
-            builder.addExtras(actResourceBundle)
+
+            if (needsNativeLiveUpdateFallback) {
+                val shortCritical = buildShortCriticalText(title, content)
+                b.setRequestPromotedOngoing(true)
+                b.setShortCriticalText(shortCritical)
+            }
+
+            if (contentIntent != null) {
+                b.setContentIntent(contentIntent)
+            }
+            if (deleteIntent != null) {
+                b.setDeleteIntent(deleteIntent)
+            }
+            if (largeIcon != null) {
+                b.setLargeIcon(largeIcon)
+            }
+
+            // Build miui.focus.pics bundle
+            if (pics.isNotEmpty()) {
+                val picsBundle = Bundle()
+                for ((key, bmp) in pics) {
+                    picsBundle.putParcelable("miui.focus.pic_$key", Icon.createWithBitmap(bmp))
+                }
+                val resourceBundle = Bundle()
+                resourceBundle.putBundle("miui.focus.pics", picsBundle)
+                b.addExtras(resourceBundle)
+            }
+
+            // Build miui.focus.actions bundle for Action Buttons & Quick Reply (luôn chuẩn Notification.Action)
+            if (actionsMap.isNotEmpty()) {
+                val actionsBundle = Bundle()
+                for ((key, act) in actionsMap) {
+                    when (act) {
+                        is Notification.Action -> actionsBundle.putParcelable(key, act)
+                        is android.app.PendingIntent -> {
+                            val wrappedAction = Notification.Action.Builder(
+                                Icon.createWithResource(context, smallIconRes),
+                                "Action",
+                                act
+                            ).build()
+                            actionsBundle.putParcelable(key, wrappedAction)
+                        }
+                    }
+                }
+                val actResourceBundle = Bundle()
+                actResourceBundle.putBundle("miui.focus.actions", actionsBundle)
+                b.addExtras(actResourceBundle)
+            }
+            return b
         }
 
         // Xiaomi HyperOS quy định islandProperty là 1 (Hiển thị khi mở khóa), trên Lockscreen bắt buộc là 0 để hiện lên màn hình khóa
@@ -297,7 +327,10 @@ object FocusProtocolHelper {
         val targetProtocol = getFocusProtocolVersion(context)
         val patchedJson = patchIslandJson(jsonParam, targetIslandProperty, targetProtocol)
 
-        val notif = builder.build()
+        var notif = createBuilder(includeRichStyle = true).build()
+        if (needsNativeLiveUpdateFallback && Build.VERSION.SDK_INT >= 36 && !isNotificationPromotable(notif)) {
+            notif = createBuilder(includeRichStyle = false).build()
+        }
         // Chỉ gắn FLAG_NO_CLEAR khi thực sự là thông báo persistent (isOngoing = true),
         // tránh việc China ROM fallback khiến tin nhắn thường không thể vuốt xóa trên Trung tâm thông báo.
         if (isOngoing) {
@@ -466,7 +499,7 @@ object FocusProtocolHelper {
         paramV2.put("iconTextInfo", iconTextInfo)
 
         root.put("param_v2", paramV2)
-        root.put("isShowNotification", false)
+        root.put("isShowNotification", true)
 
         val bmp = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888).apply {
             val canvas = android.graphics.Canvas(this)
@@ -494,7 +527,12 @@ object FocusProtocolHelper {
             priority = NotificationCompat.PRIORITY_HIGH
         )
 
+        val canPromote = canPostPromotedNotifications(context)
+        val promotable = isNotificationPromotable(notification)
         postNotificationSafely(context, TEST_ISLAND_ID, notification)
-        AppLogger.i("DynamicHyper:Test", "Đã bắn thông báo Test Đảo trực quan (id=$TEST_ISLAND_ID, float=true, expanded=4s)")
+        AppLogger.i(
+            "DynamicHyper:Test",
+            "Đã bắn thông báo Test Đảo trực quan (id=$TEST_ISLAND_ID, canPostPromoted=$canPromote, hasPromotable=$promotable)"
+        )
     }
 }

@@ -174,6 +174,21 @@ object RomDiagnostics {
         sb.append("--- Dò đảo (đảo có sống sót sau khi gửi không) ---\n")
         sb.append("${s.summary()}\n")
 
+        sb.append("--- Android 16 Live Updates ---\n")
+        val canPromote = FocusProtocolHelper.canPostPromotedNotifications(context)
+        val samplePromotable = safe {
+            val sample = FocusProtocolHelper.buildFocusNotification(
+                context = context,
+                title = "Probe",
+                content = "Sample",
+                jsonParam = "{}",
+                isOngoing = false,
+                enablePromotedLiveUpdate = true
+            )
+            FocusProtocolHelper.isNotificationPromotable(sample)
+        }
+        sb.append("canPostPromotedNotifications (API 36+): $canPromote • sample hasPromotableCharacteristics: $samplePromotable\n")
+
         sb.append("--- Fix Thông Báo HyperOS ---\n")
         val pushHealth = safe {
             val h = NotificationFixEngine.checkPushHealth(context)
@@ -181,16 +196,24 @@ object RomDiagnostics {
         }
         sb.append("Trạng thái Push/Millet: $pushHealth\n")
 
-        sb.append("Gợi ý (suy đoán từ dữ kiện trên, KHÔNG phải kết luận): ${hint(context, cn, s, channel?.importance)}\n")
+        sb.append("Gợi ý (suy đoán từ dữ kiện trên, KHÔNG phải kết luận): ${hint(context, cn, s, channel?.importance, canPromote)}\n")
         return sb.toString()
     }
 
-    private fun hint(context: Context, cn: Boolean, s: IslandProbe.Stats, channelImportance: Int?): String {
+    private fun hint(
+        context: Context,
+        cn: Boolean,
+        s: IslandProbe.Stats,
+        channelImportance: Int?,
+        canPromote: Boolean
+    ): String {
         val shizuku = ShizukuEngine.hasShizukuPermission()
         val isolatedSameBoot = ShizukuEngine.isIsolatedInCurrentBoot(context)
         return when {
             channelImportance != null && channelImportance < NotificationManager.IMPORTANCE_HIGH ->
                 "Kênh thông báo bị hạ mức quan trọng, đảo có thể không bung. Đặt lại kênh về mức cao."
+            Build.VERSION.SDK_INT >= 36 && cn && !canPromote ->
+                "China ROM Android 16+ chưa cấp quyền POST_PROMOTED_NOTIFICATIONS (Live Updates). Hãy cấp quyền trong Cài đặt hoặc chạy Kích hoạt 1 lần qua Shizuku."
             s.probed == 0 ->
                 "Chưa có phép dò nào. Bấm Test đảo hoặc nhận một thông báo rồi lấy lại nhật ký."
             s.lost > 0 && cn && !shizuku && !isolatedSameBoot ->
