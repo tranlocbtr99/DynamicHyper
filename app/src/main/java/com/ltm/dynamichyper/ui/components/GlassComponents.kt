@@ -49,9 +49,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.ltm.dynamichyper.feature.islands.LiquidCardAgslBackdrop
+import com.ltm.dynamichyper.feature.islands.rememberDeviceTiltX
+import com.ltm.dynamichyper.ui.liquid.*
 import com.ltm.dynamichyper.ui.theme.*
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeChild
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
  * Nền ánh sáng chất lỏng Xanh Biển dịu mắt (Ocean Blue Liquid Ambient Background)
@@ -839,7 +844,7 @@ fun CompactOtaAndDonateRow(
 }
 
 /**
- * Hộp thoại Thẻ VIP Titanium Ủng Hộ Tác Giả chuẩn Apple Card
+ * Hộp thoại Thẻ Ủng Hộ Tác Giả chuẩn Kính Lỏng 3.0 (AGSL GPU + nghiêng máy + sóng nước chạm + bung giọt nước).
  */
 @Composable
 fun DonateBankDialog(
@@ -850,214 +855,340 @@ fun DonateBankDialog(
 ) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+
+    var visible by remember { mutableStateOf(false) }
+    var isClosing by remember { mutableStateOf(false) }
+    var copied by remember { mutableStateOf(false) }
+    val tiltX = rememberDeviceTiltX()
+    var touchPos by remember { mutableStateOf(Offset.Unspecified) }
+    var touchTriggerId by remember { mutableLongStateOf(0L) }
+
+    fun dismissSmooth() {
+        if (isClosing) return
+        isClosing = true
+        scope.launch {
+            visible = false
+            delay(130)
+            onDismiss()
+        }
+    }
+
+    fun copyAccountNumber() {
+        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText("Bank Account", accountNumber))
+        Toast.makeText(context, "Đã sao chép số tài khoản: $accountNumber", Toast.LENGTH_SHORT).show()
+        copied = true
+        scope.launch {
+            delay(1800)
+            copied = false
+        }
+    }
+
+    LaunchedEffect(Unit) { visible = true }
+
+    val scale by animateFloatAsState(
+        targetValue = if (visible) 1f else 0.76f,
+        animationSpec = LiquidSprings.droplet(),
+        label = "donateDialogScale"
+    )
+    val alpha by animateFloatAsState(
+        targetValue = if (visible) 1f else 0f,
+        animationSpec = tween(140),
+        label = "donateDialogAlpha"
+    )
+
+    val donateAccent = Color(0xFFFF4D6D)
+    val cardShape = RoundedCornerShape(28.dp)
 
     Dialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { dismissSmooth() },
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 24.dp)
-                .shadow(32.dp, RoundedCornerShape(26.dp), spotColor = Color.Black.copy(alpha = 0.95f))
-                .clip(RoundedCornerShape(26.dp))
-                .background(
-                    Brush.linearGradient(
-                        listOf(
-                            Color(0xFF28133E),
-                            Color(0xFF141220),
-                            Color(0xFF0C0C12)
-                        )
-                    )
-                )
-                .border(
-                    1.dp,
-                    Brush.linearGradient(
-                        listOf(
-                            ApplePurple.copy(alpha = 0.7f),
-                            Color.White.copy(alpha = 0.2f),
-                            AppleTeal.copy(alpha = 0.4f)
-                        )
-                    ),
-                    RoundedCornerShape(26.dp)
-                )
-                .padding(22.dp)
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.56f * alpha))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null
+                ) { dismissSmooth() }
+                .padding(horizontal = 24.dp),
+            contentAlignment = Alignment.Center
         ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                // Hàng trên: Tiêu đề & Logo Ngân hàng
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.weight(1f, fill = false).padding(end = 8.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(32.dp)
-                                .clip(CircleShape)
-                                .background(Color(0xFFE01A22).copy(alpha = 0.25f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Favorite,
-                                contentDescription = null,
-                                tint = Color(0xFFFF4D4D),
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Text(
-                            text = "ỦNG HỘ TÁC GIẢ",
-                            style = Typography.titleMedium.copy(
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White,
-                                fontSize = 14.sp
-                            ),
-                            maxLines = 1,
-                            softWrap = false
-                        )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 360.dp)
+                    .graphicsLayer {
+                        scaleX = scale
+                        scaleY = scale
+                        this.alpha = alpha
                     }
-
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(Color(0xFFE01A22).copy(alpha = 0.25f))
-                            .border(0.5.dp, Color(0xFFE01A22), RoundedCornerShape(8.dp))
-                            .padding(horizontal = 10.dp, vertical = 4.dp)
-                    ) {
-                        Text(
-                            text = bankName.uppercase(),
-                            color = Color.White,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 11.sp,
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(20.dp))
-
-                // Chip EMV 24K & Sóng NFC
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    GoldenEmvChip()
-                    Icon(
-                        imageVector = Icons.Default.Nfc,
-                        contentDescription = null,
-                        tint = Color.White.copy(alpha = 0.45f),
-                        modifier = Modifier.size(24.dp)
+                    .shadow(
+                        elevation = 28.dp,
+                        shape = cardShape,
+                        ambientColor = donateAccent.copy(alpha = 0.42f),
+                        spotColor = Color.Black.copy(alpha = 0.90f)
                     )
-                }
-
-                Spacer(modifier = Modifier.height(18.dp))
-
-                // Số tài khoản
-                Text(
-                    text = "SỐ TÀI KHOẢN",
-                    style = Typography.labelSmall.copy(color = TextSecondary, letterSpacing = 1.sp, fontSize = 10.sp),
-                    maxLines = 1,
-                    softWrap = false
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "4444 • 444 • 790",
-                    fontSize = 19.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White,
-                    letterSpacing = 1.sp,
-                    maxLines = 1,
-                    softWrap = false
-                )
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                // Chủ tài khoản & Nút sao chép
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                        Text(
-                            text = "CHỦ TÀI KHOẢN",
-                            style = Typography.labelSmall.copy(color = TextSecondary, letterSpacing = 1.sp, fontSize = 10.sp),
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = accountOwner.uppercase(),
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                    .clip(cardShape)
+                    .pointerInput(Unit) {
+                        detectTapGestures { pos ->
+                            touchPos = pos
+                            touchTriggerId++
+                        }
                     }
-
-                    Box(
-                        modifier = Modifier
-                            .shadow(8.dp, RoundedCornerShape(12.dp), spotColor = Color(0xFFE01A22).copy(alpha = 0.5f))
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(LiquidGlowGradient)
-                            .clickable {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                val clip = ClipData.newPlainText("Bank Account", accountNumber)
-                                clipboard.setPrimaryClip(clip)
-                                Toast.makeText(context, "Đã sao chép số tài khoản: $accountNumber", Toast.LENGTH_SHORT).show()
-                            }
-                            .padding(horizontal = 14.dp, vertical = 8.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Default.ContentCopy,
-                                contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(14.dp)
+                    .border(
+                        width = 0.85.dp,
+                        brush = Brush.linearGradient(
+                            listOf(
+                                Color.White.copy(alpha = 0.46f),
+                                OceanGlowCyan.copy(alpha = 0.24f),
+                                donateAccent.copy(alpha = 0.36f)
                             )
-                            Spacer(modifier = Modifier.width(6.dp))
+                        ),
+                        shape = cardShape
+                    )
+            ) {
+                LiquidCardAgslBackdrop(
+                    baseColor = Color(0xFF071426),
+                    accentA = OceanGlowPrimary,
+                    accentB = donateAccent,
+                    tiltX = tiltX,
+                    touchPos = touchPos,
+                    touchTriggerId = touchTriggerId,
+                    modifier = Modifier.matchParentSize()
+                )
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(20.dp)
+                ) {
+                    // Hàng trên: Tiêu đề + Badge Ngân hàng + Nút đóng tròn kính mờ
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f, fill = false).padding(end = 8.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .clip(CircleShape)
+                                    .background(donateAccent.copy(alpha = 0.22f))
+                                    .border(0.75.dp, Color.White.copy(alpha = 0.36f), CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Favorite,
+                                    contentDescription = null,
+                                    tint = donateAccent,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(10.dp))
                             Text(
-                                text = "Sao Chép",
+                                text = "Ủng Hộ Tác Giả",
                                 color = Color.White,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 12.sp,
+                                fontSize = 15.sp,
                                 maxLines = 1,
                                 softWrap = false
                             )
                         }
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(Color(0xFFE01A22).copy(alpha = 0.24f))
+                                    .border(0.65.dp, Color(0xFFFF6B7A).copy(alpha = 0.65f), CircleShape)
+                                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                            ) {
+                                Text(
+                                    text = bankName.uppercase(),
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 10.sp,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(28.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.White.copy(alpha = 0.12f))
+                                    .border(0.65.dp, Color.White.copy(alpha = 0.28f), CircleShape)
+                                    .liquidPress(rippleColor = OceanGlowCyan, onClick = { dismissSmooth() }),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Close,
+                                    contentDescription = "Đóng",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            }
+                        }
                     }
-                }
 
-                Spacer(modifier = Modifier.height(20.dp))
+                    Spacer(modifier = Modifier.height(18.dp))
 
-                // Nút Đóng tinh xảo bên trong thẻ
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(44.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(Color.White.copy(alpha = 0.08f))
-                        .border(0.5.dp, Color.White.copy(alpha = 0.15f), RoundedCornerShape(14.dp))
-                        .clickable {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            onDismiss()
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
+                    // Chip EMV 24K & Sóng NFC
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        GoldenEmvChip()
+                        Icon(
+                            imageVector = Icons.Default.Nfc,
+                            contentDescription = null,
+                            tint = Color.White.copy(alpha = 0.52f),
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(16.dp))
+
+                    // Viên kính mờ chứa Số tài khoản (nhấn trực tiếp cũng sao chép lỏng)
+                    val capsuleShape = RoundedCornerShape(18.dp)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(capsuleShape)
+                            .background(Color.White.copy(alpha = 0.08f))
+                            .border(
+                                width = 0.65.dp,
+                                brush = Brush.linearGradient(
+                                    listOf(
+                                        Color.White.copy(alpha = 0.30f),
+                                        Color.White.copy(alpha = 0.08f)
+                                    )
+                                ),
+                                shape = capsuleShape
+                            )
+                            .liquidPress(rippleColor = OceanGlowCyan, onClick = { copyAccountNumber() })
+                            .padding(horizontal = 14.dp, vertical = 12.dp)
+                    ) {
+                        Text(
+                            text = "SỐ TÀI KHOẢN",
+                            style = Typography.labelSmall.copy(
+                                color = Color.White.copy(alpha = 0.62f),
+                                letterSpacing = 1.sp,
+                                fontSize = 10.sp
+                            ),
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "4444 • 444 • 790",
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            letterSpacing = 1.sp,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    // Chủ tài khoản & Nút Sao Chép kính lỏng
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                            Text(
+                                text = "CHỦ TÀI KHOẢN",
+                                style = Typography.labelSmall.copy(
+                                    color = Color.White.copy(alpha = 0.62f),
+                                    letterSpacing = 1.sp,
+                                    fontSize = 10.sp
+                                ),
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = accountOwner.uppercase(),
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(
+                                    Brush.linearGradient(
+                                        listOf(
+                                            (if (copied) AppleGreen else OceanGlowPrimary).copy(alpha = 0.42f),
+                                            (if (copied) AppleGreen else OceanGlowCyan).copy(alpha = 0.24f)
+                                        )
+                                    )
+                                )
+                                .border(
+                                    0.7.dp,
+                                    Brush.linearGradient(
+                                        listOf(
+                                            Color.White.copy(alpha = 0.48f),
+                                            (if (copied) AppleGreen else OceanGlowCyan).copy(alpha = 0.30f)
+                                        )
+                                    ),
+                                    CircleShape
+                                )
+                                .liquidPress(
+                                    rippleColor = if (copied) AppleGreen else OceanGlowCyan,
+                                    onClick = { copyAccountNumber() }
+                                )
+                                .padding(horizontal = 14.dp, vertical = 9.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = if (copied) Icons.Default.Check else Icons.Default.ContentCopy,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = if (copied) "Đã chép" else "Sao Chép",
+                                    color = Color.White,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 12.sp,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(18.dp))
+
+                    // Nút Đóng viên thuốc kính mờ chuẩn iOS 26
+                    LiquidActionPill(
                         text = "Đóng",
-                        color = Color.White,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 14.sp
+                        active = false,
+                        accentColor = OceanGlowCyan,
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = { dismissSmooth() }
                     )
                 }
             }

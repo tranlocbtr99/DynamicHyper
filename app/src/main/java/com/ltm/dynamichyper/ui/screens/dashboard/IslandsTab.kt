@@ -317,7 +317,7 @@ private fun LiquidBentoTile(
 
     Column(
         modifier = modifier
-            .height(98.dp)
+            .heightIn(min = 112.dp)
             .shadow(
                 elevation = if (active) 12.dp else 8.dp,
                 shape = shape,
@@ -328,8 +328,8 @@ private fun LiquidBentoTile(
             .background(Brush.linearGradient(listOf(bgStart, bgEnd)))
             .border(0.7.dp, Brush.linearGradient(listOf(borderStart, borderEnd)), shape)
             .liquidPress(rippleColor = accentColor, onClick = onClick)
-            .padding(14.dp),
-        verticalArrangement = Arrangement.SpaceBetween
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -357,11 +357,12 @@ private fun LiquidBentoTile(
                     .background(if (active) accentColor else Color.White.copy(alpha = 0.18f))
             )
         }
-        Column {
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 text = title,
                 color = TextPrimary,
                 fontSize = 14.sp,
+                lineHeight = 18.sp,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -369,7 +370,9 @@ private fun LiquidBentoTile(
             Text(
                 text = subtitle,
                 color = if (active) accentColor else TextSecondary,
-                fontSize = 11.sp,
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
+                fontWeight = FontWeight.Medium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
