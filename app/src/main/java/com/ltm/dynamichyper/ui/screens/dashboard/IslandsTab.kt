@@ -18,6 +18,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -86,23 +87,18 @@ internal fun IslandsTabScreen(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         // Header tối giản
-        Column(modifier = Modifier.padding(horizontal = 4.dp)) {
-            Text(
-                text = "Đảo Động",
-                style = Typography.headlineMedium.copy(fontWeight = FontWeight.Bold, fontSize = 23.sp, color = TextPrimary)
-            )
-            Text(
-                text = "Chạm ô kính để bật/tắt nhanh từng hiệu ứng đảo",
-                style = Typography.bodySmall.copy(color = TextSecondary, fontSize = 12.sp)
-            )
-        }
+        Text(
+            text = "Đảo Động",
+            style = Typography.headlineMedium.copy(fontWeight = FontWeight.Bold, fontSize = 23.sp, color = TextPrimary),
+            modifier = Modifier.padding(horizontal = 4.dp)
+        )
 
         // Lưới Bento Kính Lỏng 2x2 cho 4 Đảo chủ lực
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 LiquidBentoTile(
                     title = "Cuộc Gọi",
-                    subtitle = if (isCallEnabled) "Đang bật · PRO" else "Đã tắt · PRO",
+                    subtitle = if (isCallEnabled) "Bật · PRO" else "Tắt · PRO",
                     icon = Icons.Default.Call,
                     active = isCallEnabled,
                     accentColor = AppleGreen,
@@ -120,7 +116,7 @@ internal fun IslandsTabScreen(
                 )
                 LiquidBentoTile(
                     title = "Âm Nhạc",
-                    subtitle = if (isMusicEnabled) "Đĩa Vinyl + Sóng" else "Đã tắt",
+                    subtitle = if (isMusicEnabled) "Bật" else "Tắt",
                     icon = Icons.Default.MusicNote,
                     active = isMusicEnabled,
                     accentColor = OceanGlowCyan,
@@ -131,7 +127,7 @@ internal fun IslandsTabScreen(
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 LiquidBentoTile(
                     title = "Sạc Pin",
-                    subtitle = if (isChargingEnabled) "Bung 6s tự thu" else "Đã tắt",
+                    subtitle = if (isChargingEnabled) "Bật" else "Tắt",
                     icon = Icons.Default.Bolt,
                     active = isChargingEnabled,
                     accentColor = OceanGlowPrimary,
@@ -140,7 +136,7 @@ internal fun IslandsTabScreen(
                 )
                 LiquidBentoTile(
                     title = "Quay Màn Hình",
-                    subtitle = if (isScreenRecording) "Đang bật · PRO" else "Đã tắt · PRO",
+                    subtitle = if (isScreenRecording) "Bật · PRO" else "Tắt · PRO",
                     icon = Icons.Default.FiberManualRecord,
                     active = isScreenRecording,
                     accentColor = CoralRed,
@@ -201,10 +197,7 @@ internal fun IslandsTabScreen(
         }
 
         // Nhóm: Hành vi & Hiệu ứng Thông Báo Đảo
-        LiquidSectionLabel(
-            title = "Thông Báo & Phong Cách Chất Lỏng",
-            subtitle = "Tùy biến giao diện khi tin nhắn bung lên Đảo"
-        )
+        LiquidSectionLabel(title = "Thông Báo")
         LiquidSurface(hazeState = hazeState) {
             LiquidSettingRow(
                 title = "Phong cách Chất Lỏng (Liquid Style)",
@@ -250,10 +243,7 @@ internal fun IslandsTabScreen(
         }
 
         // Nhóm: Đảo Trạng Thái & Nền
-        LiquidSectionLabel(
-            title = "Đảo Trạng Thái & Duy Trì Nền",
-            subtitle = "VPN, âm thanh, Bluetooth và bảo vệ đa nhiệm"
-        )
+        LiquidSectionLabel(title = "Trạng Thái & Nền")
         LiquidSurface(hazeState = hazeState) {
             LiquidSettingRow(
                 title = "Đảo Trạng Thái VPN",
@@ -304,23 +294,40 @@ private fun LiquidBentoTile(
     onClick: () -> Unit
 ) {
     val bgTop by animateColorAsState(
-        targetValue = if (active) accentColor.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.06f),
+        targetValue = if (active) accentColor.copy(alpha = 0.34f) else Color(0xD412243F),
         animationSpec = LiquidSprings.mercury(),
         label = "bentoBgTop"
     )
-    val borderColor by animateColorAsState(
-        targetValue = if (active) accentColor.copy(alpha = 0.62f) else GlassBorderSubtle,
+    val bgBot by animateColorAsState(
+        targetValue = if (active) Color(0xD008162B) else Color(0xD6061020),
         animationSpec = LiquidSprings.mercury(),
-        label = "bentoBorder"
+        label = "bentoBgBot"
     )
-    val shape = RoundedCornerShape(22.dp)
+    val borderTop by animateColorAsState(
+        targetValue = if (active) Color.White.copy(alpha = 0.56f) else Color.White.copy(alpha = 0.30f),
+        animationSpec = LiquidSprings.mercury(),
+        label = "bentoBorderTop"
+    )
+    val borderBot by animateColorAsState(
+        targetValue = if (active) accentColor.copy(alpha = 0.62f) else OceanGlowCyan.copy(alpha = 0.16f),
+        animationSpec = LiquidSprings.mercury(),
+        label = "bentoBorderBot"
+    )
+    val shape = RoundedCornerShape(24.dp)
 
     Column(
         modifier = modifier
-            .height(104.dp)
+            .height(98.dp)
+            .shadow(
+                elevation = if (active) 18.dp else 14.dp,
+                shape = shape,
+                ambientColor = if (active) accentColor.copy(alpha = 0.52f) else Color.Black.copy(alpha = 0.78f),
+                spotColor = Color.Black.copy(alpha = 0.90f)
+            )
             .clip(shape)
-            .background(Brush.verticalGradient(listOf(bgTop, GlassFillBottom)))
-            .border(0.85.dp, borderColor, shape)
+            .background(Brush.verticalGradient(listOf(bgTop, bgBot)))
+            .dropletSpecularSheen(cornerRadius = 24.dp, intensity = if (active) 1.05f else 0.85f)
+            .border(1.15.dp, Brush.verticalGradient(listOf(borderTop, borderBot)), shape)
             .liquidPress(rippleColor = accentColor, onClick = onClick)
             .padding(14.dp),
         verticalArrangement = Arrangement.SpaceBetween

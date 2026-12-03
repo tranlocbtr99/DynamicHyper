@@ -168,21 +168,16 @@ internal fun AppsTabScreen(
                 .padding(horizontal = 20.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "Ứng Dụng",
-                    style = Typography.headlineMedium.copy(fontWeight = FontWeight.Bold, fontSize = 23.sp, color = TextPrimary)
-                )
-                Text(
-                    text = "Đảo thông báo • Fix trễ HyperOS • Chặn nổi gốc",
-                    style = Typography.bodySmall.copy(fontSize = 11.5.sp, color = TextSecondary)
-                )
-            }
+            Text(
+                text = "Ứng Dụng",
+                style = Typography.headlineMedium.copy(fontWeight = FontWeight.Bold, fontSize = 23.sp, color = TextPrimary),
+                modifier = Modifier.weight(1f)
+            )
             Box(
                 modifier = Modifier
                     .clip(RoundedCornerShape(12.dp))
-                    .background(OceanGlowPrimary.copy(alpha = 0.2f))
-                    .border(0.7.dp, OceanGlowCyan.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
+                    .background(OceanGlowPrimary.copy(alpha = 0.24f))
+                    .border(0.9.dp, OceanGlowCyan.copy(alpha = 0.48f), RoundedCornerShape(12.dp))
                     .padding(horizontal = 10.dp, vertical = 4.dp)
             ) {
                 Text(
@@ -423,7 +418,7 @@ internal fun AppsTabScreen(
                         if (fixedNotifPackages.isNotEmpty() || isCoreGmsFixEnabled) {
                             Spacer(modifier = Modifier.height(8.dp))
                             LiquidActionPill(
-                                text = "Tắt & Hoàn Tác Tất Cả Về Mặc Định",
+                                text = "Hoàn tác mặc định",
                                 icon = Icons.Default.Restore,
                                 active = false,
                                 accentColor = AppleOrange,

@@ -263,26 +263,15 @@ internal fun HomeTabScreen(
                         Text(
                             text = if (licenseState.isProActive) {
                                 when (licenseState.planType) {
-                                    com.ltm.dynamichyper.billing.PlanType.LIFETIME -> "DynamicHyper PRO · Trọn Đời"
+                                    com.ltm.dynamichyper.billing.PlanType.LIFETIME -> "PRO · Trọn Đời"
                                     else -> "${licenseState.planType.displayName} · Còn ${licenseState.remainingDays()} ngày"
                                 }
                             } else {
-                                "Bản Miễn Phí · Nâng cấp PRO"
+                                "DynamicHyper PRO"
                             },
                             color = TextPrimary,
-                            fontSize = 13.sp,
+                            fontSize = 13.5.sp,
                             fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = if (licenseState.isProActive) {
-                                "Đã mở khóa toàn bộ Đảo 120fps, ẩn thẻ & Fix thông báo"
-                            } else {
-                                "Dùng thử 3 ngày · Từ 5k/tháng · Trọn đời 69k"
-                            },
-                            color = TextSecondary,
-                            fontSize = 11.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -433,17 +422,14 @@ internal fun HomeTabScreen(
         }
 
         // 3. Card Đảo Chờ 24/7 & Thanh Trượt Đổ Chất Lỏng
-        LiquidSectionLabel(
-            title = "Đảo Chờ 24/7",
-            subtitle = "Chạm sân khấu phía trên để xem trước thẻ bung ảnh động"
-        )
+        LiquidSectionLabel(title = "Đảo Chờ 24/7")
         LiquidSurface(hazeState = hazeState) {
             LiquidSettingRow(
                 title = "Hiển thị Đảo Chờ",
                 subtitle = if (licenseState.isProActive) {
-                    "Ẩn thẻ trên thanh thông báo, chỉ giữ viên thuốc gọn quanh nốt ruồi"
+                    "Ẩn thẻ trên thanh thông báo, chỉ giữ viên thuốc gọn quanh nốt ruồi."
                 } else {
-                    "Giữ viên thuốc gọn đẹp quanh nốt ruồi (PRO để ẩn thẻ trên thanh thông báo)"
+                    "Giữ viên thuốc gọn đẹp quanh nốt ruồi. Nâng cấp PRO để ẩn thẻ trên thanh thông báo."
                 },
                 checked = isIdleEnabled,
                 onCheckedChange = { checked ->
@@ -461,7 +447,7 @@ internal fun HomeTabScreen(
 
             Spacer(modifier = Modifier.height(8.dp))
             LiquidActionPill(
-                text = if (licenseState.isProActive) "Gắn nút Đảo Chờ lên Thanh công cụ" else "Ẩn thẻ & Gắn lên Thanh công cụ (PRO)",
+                text = if (licenseState.isProActive) "Gắn lên Thanh công cụ" else "Gắn lên Thanh công cụ · PRO",
                 icon = Icons.Default.DashboardCustomize,
                 active = false,
                 accentColor = OceanGlowCyan,
@@ -955,11 +941,13 @@ private fun HeaderGlassCircleButton(
 ) {
     Box(
         modifier = Modifier
+            .shadow(10.dp, CircleShape, ambientColor = tint.copy(alpha = 0.4f), spotColor = Color.Black.copy(alpha = 0.85f))
             .size(38.dp)
             .clip(CircleShape)
-            .background(Color.White.copy(alpha = 0.08f))
-            .border(0.75.dp, GlassBorderSubtle, CircleShape)
-            .liquidPress(onClick = onClick),
+            .background(Brush.verticalGradient(listOf(Color(0xD0162A46), Color(0xCC0A182B))))
+            .dropletSpecularSheen(cornerRadius = 19.dp, intensity = 0.9f)
+            .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.42f), tint.copy(alpha = 0.25f))), CircleShape)
+            .liquidPress(rippleColor = tint, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         Icon(imageVector = icon, contentDescription = null, tint = tint, modifier = Modifier.size(19.dp))
