@@ -53,46 +53,8 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /**
- * Lớp phản sáng mái vòm giọt nước (Droplet Specular Sheen) tạo cảm giác bề mặt kính lỏng cong 3D nổi khối.
- */
-fun Modifier.dropletSpecularSheen(
-    cornerRadius: Dp = 24.dp,
-    intensity: Float = 1f
-): Modifier = this.drawWithContent {
-    drawContent()
-    val w = size.width
-    val h = size.height
-    val rPx = cornerRadius.toPx()
-    // Dải phản sáng mái vòm ở mép trên giống giọt nước hứng ánh sáng
-    drawRoundRect(
-        brush = Brush.verticalGradient(
-            colorStops = arrayOf(
-                0.0f to Color.White.copy(alpha = 0.20f * intensity),
-                0.24f to Color.White.copy(alpha = 0.04f * intensity),
-                0.55f to Color.Transparent,
-                1.0f to OceanGlowCyan.copy(alpha = 0.07f * intensity)
-            )
-        ),
-        cornerRadius = CornerRadius(rPx, rPx)
-    )
-    // Vệt sáng specular mảnh ở cạnh trên giúp khối tách bạch khỏi nền tối
-    drawLine(
-        brush = Brush.horizontalGradient(
-            listOf(
-                Color.Transparent,
-                Color.White.copy(alpha = 0.42f * intensity),
-                Color.White.copy(alpha = 0.22f * intensity),
-                Color.Transparent
-            )
-        ),
-        start = Offset(w * 0.14f, 1.2f),
-        end = Offset(w * 0.86f, 1.2f),
-        strokeWidth = 1.6f
-    )
-}
-
-/**
- * Thẻ Kính Lỏng 3D Giọt Nước: bóng đổ nổi khối đặt TRƯỚC clip + nền kính sâu tách nền + mái vòm phản sáng đỉnh + viền Fresnel 1.2dp.
+ * Thẻ Kính Lỏng chuẩn iOS 26 / visionOS: trong suốt mờ thật (`hazeEffect`), bóng khuếch tán mềm,
+ * và viền Fresnel chéo siêu mảnh (0.7dp) tinh tế, hiện đại.
  */
 @Composable
 fun LiquidSurface(
@@ -106,10 +68,10 @@ fun LiquidSurface(
     val shape = RoundedCornerShape(cornerRadius)
     val baseModifier = modifier
         .shadow(
-            elevation = 20.dp,
+            elevation = 12.dp,
             shape = shape,
-            ambientColor = (accentBorder ?: OceanGlowPrimary).copy(alpha = 0.42f),
-            spotColor = Color.Black.copy(alpha = 0.92f)
+            ambientColor = (accentBorder ?: OceanGlowPrimary).copy(alpha = 0.22f),
+            spotColor = Color.Black.copy(alpha = 0.42f)
         )
         .clip(shape)
     val glassModifier = if (hazeState != null) {
@@ -118,25 +80,23 @@ fun LiquidSurface(
         baseModifier
     }
 
-    val topBorder = accentBorder?.copy(alpha = 0.72f) ?: Color.White.copy(alpha = 0.40f)
-    val midBorder = Color.White.copy(alpha = 0.10f)
-    val bottomBorder = (accentBorder ?: OceanGlowCyan).copy(alpha = 0.24f)
+    val topBorder = accentBorder?.copy(alpha = 0.48f) ?: Color.White.copy(alpha = 0.26f)
+    val midBorder = Color.White.copy(alpha = 0.05f)
+    val bottomBorder = (accentBorder ?: OceanGlowCyan).copy(alpha = 0.14f)
 
     Box(
         modifier = glassModifier
             .background(
-                Brush.verticalGradient(
-                    listOf(
-                        Color(0xD610233E),
-                        Color(0xCE081529),
-                        Color(0xD6050D1C)
+                Brush.linearGradient(
+                    colors = listOf(
+                        Color(0x7A0E223D),
+                        Color(0x66071426)
                     )
                 )
             )
-            .dropletSpecularSheen(cornerRadius = cornerRadius, intensity = 1f)
             .border(
-                width = 1.15.dp,
-                brush = Brush.verticalGradient(listOf(topBorder, midBorder, bottomBorder)),
+                width = 0.7.dp,
+                brush = Brush.linearGradient(listOf(topBorder, midBorder, bottomBorder)),
                 shape = shape
             )
     ) {
@@ -262,7 +222,7 @@ fun LiquidDropSwitch(
 }
 
 /**
- * Nút dấu chấm hỏi (?) kính lỏng 3D nổi khối: nhấn vào bật hiệu ứng giọt nước & sóng tỏa.
+ * Nút dấu chấm hỏi (?) tối giản tinh tế kiểu iOS 26 Liquid Glass: nhấn vào bật hiệu ứng giọt nước & mở bảng lỏng.
  */
 @Composable
 fun LiquidHelpButton(
@@ -272,38 +232,25 @@ fun LiquidHelpButton(
 ) {
     Box(
         modifier = modifier
-            .shadow(
-                elevation = 6.dp,
-                shape = CircleShape,
-                ambientColor = accentColor.copy(alpha = 0.45f),
-                spotColor = Color.Black.copy(alpha = 0.75f)
-            )
-            .size(22.dp)
+            .size(20.dp)
             .clip(CircleShape)
-            .background(
-                Brush.verticalGradient(
-                    listOf(
-                        accentColor.copy(alpha = 0.28f),
-                        Color(0xCC0A1C33)
-                    )
-                )
-            )
+            .background(Color.White.copy(alpha = 0.08f))
             .border(
-                width = 0.9.dp,
-                brush = Brush.verticalGradient(
-                    listOf(Color.White.copy(alpha = 0.55f), accentColor.copy(alpha = 0.35f))
+                width = 0.6.dp,
+                brush = Brush.linearGradient(
+                    listOf(Color.White.copy(alpha = 0.28f), accentColor.copy(alpha = 0.16f))
                 ),
                 shape = CircleShape
             )
-            .liquidPress(rippleColor = accentColor, scaleDown = 0.84f, onClick = onClick),
+            .liquidPress(rippleColor = accentColor, scaleDown = 0.85f, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = "?",
-            color = Color.White,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Bold,
-            lineHeight = 12.sp
+            color = accentColor.copy(alpha = 0.92f),
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            lineHeight = 11.sp
         )
     }
 }
@@ -411,7 +358,6 @@ fun LiquidInfoDialog(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .dropletSpecularSheen(cornerRadius = 28.dp, intensity = 1.1f)
                         .padding(18.dp)
                 ) {
                     Row(
@@ -547,7 +493,7 @@ fun LiquidSettingRow(
     }
 }
 
-/** Viên thuốc thao tác Kính Lỏng 3D nổi khối với bóng đổ, mái phản sáng giọt nước & sóng chạm 2 vòng. */
+/** Viên nang thao tác Kính Lỏng chuẩn iOS 26 / visionOS: trong suốt, viền chéo mảnh, hào quang mềm, animation giọt nước. */
 @Composable
 fun LiquidActionPill(
     text: String,
@@ -557,46 +503,49 @@ fun LiquidActionPill(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val bgTop by animateColorAsState(
-        targetValue = if (active) accentColor.copy(alpha = 0.42f) else Color(0xCC162A46),
+    val bgStart by animateColorAsState(
+        targetValue = if (active) accentColor.copy(alpha = 0.82f) else Color.White.copy(alpha = 0.08f),
         animationSpec = LiquidSprings.mercury(),
-        label = "liquidPillBgTop"
+        label = "liquidPillBgStart"
     )
-    val bgBottom by animateColorAsState(
-        targetValue = if (active) accentColor.copy(alpha = 0.22f) else Color(0xCC0A182B),
+    val bgEnd by animateColorAsState(
+        targetValue = if (active) OceanGlowCyan.copy(alpha = 0.68f) else Color.White.copy(alpha = 0.04f),
         animationSpec = LiquidSprings.mercury(),
-        label = "liquidPillBgBot"
+        label = "liquidPillBgEnd"
     )
-    val borderTop by animateColorAsState(
-        targetValue = if (active) Color.White.copy(alpha = 0.58f) else Color.White.copy(alpha = 0.30f),
+    val borderStart by animateColorAsState(
+        targetValue = if (active) Color.White.copy(alpha = 0.48f) else Color.White.copy(alpha = 0.22f),
         animationSpec = LiquidSprings.mercury(),
-        label = "liquidPillBorderTop"
+        label = "liquidPillBorderStart"
     )
-    val borderBottom by animateColorAsState(
-        targetValue = if (active) accentColor.copy(alpha = 0.65f) else OceanGlowCyan.copy(alpha = 0.16f),
+    val borderEnd by animateColorAsState(
+        targetValue = if (active) accentColor.copy(alpha = 0.25f) else Color.White.copy(alpha = 0.05f),
         animationSpec = LiquidSprings.mercury(),
-        label = "liquidPillBorderBot"
+        label = "liquidPillBorderEnd"
     )
-    val shape = RoundedCornerShape(18.dp)
+    val shape = CircleShape
 
     Row(
         modifier = modifier
-            .shadow(
-                elevation = if (active) 12.dp else 8.dp,
-                shape = shape,
-                ambientColor = if (active) accentColor.copy(alpha = 0.55f) else Color.Black.copy(alpha = 0.65f),
-                spotColor = Color.Black.copy(alpha = 0.85f)
+            .then(
+                if (active) {
+                    Modifier.shadow(
+                        elevation = 10.dp,
+                        shape = shape,
+                        ambientColor = accentColor.copy(alpha = 0.45f),
+                        spotColor = accentColor.copy(alpha = 0.35f)
+                    )
+                } else Modifier
             )
             .clip(shape)
-            .background(Brush.verticalGradient(listOf(bgTop, bgBottom)))
-            .dropletSpecularSheen(cornerRadius = 18.dp, intensity = if (active) 1.05f else 0.72f)
+            .background(Brush.linearGradient(listOf(bgStart, bgEnd)))
             .border(
-                width = 1.dp,
-                brush = Brush.verticalGradient(listOf(borderTop, borderBottom)),
+                width = 0.65.dp,
+                brush = Brush.linearGradient(listOf(borderStart, borderEnd)),
                 shape = shape
             )
-            .liquidPress(rippleColor = accentColor, onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 9.dp),
+            .liquidPress(rippleColor = if (active) Color.White else accentColor, onClick = onClick)
+            .padding(horizontal = 13.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center
     ) {
@@ -824,25 +773,24 @@ fun LiquidGlassDock(
             modifier = Modifier
                 .fillMaxWidth()
                 .shadow(
-                    elevation = 24.dp,
+                    elevation = 16.dp,
                     shape = pillShape,
-                    ambientColor = OceanGlowPrimary.copy(alpha = 0.45f),
-                    spotColor = Color.Black.copy(alpha = 0.92f)
+                    ambientColor = OceanGlowPrimary.copy(alpha = 0.24f),
+                    spotColor = Color.Black.copy(alpha = 0.55f)
                 )
                 .clip(pillShape)
                 .hazeEffect(state = hazeState)
                 .background(
-                    Brush.verticalGradient(
+                    Brush.linearGradient(
                         listOf(
-                            Color(0xD8152C4C),
-                            Color(0xE0071324)
+                            Color(0x9910243E),
+                            Color(0xA6071324)
                         )
                     )
                 )
-                .dropletSpecularSheen(cornerRadius = 32.dp, intensity = 1.05f)
                 .border(
-                    width = 1.2.dp,
-                    brush = Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.46f), OceanGlowCyan.copy(alpha = 0.24f))),
+                    width = 0.75.dp,
+                    brush = Brush.linearGradient(listOf(Color.White.copy(alpha = 0.30f), Color.White.copy(alpha = 0.06f), OceanGlowCyan.copy(alpha = 0.16f))),
                     shape = pillShape
                 )
                 .padding(horizontal = 6.dp, vertical = 6.dp)

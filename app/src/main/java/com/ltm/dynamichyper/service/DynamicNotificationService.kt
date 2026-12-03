@@ -531,7 +531,8 @@ class DynamicNotificationService : NotificationListenerService() {
                 notif.bubbleMetadata?.isNotificationSuppressed == true || notif.bubbleMetadata?.autoExpandBubble == true
             } catch (_: Throwable) { false }
 
-            if (isBubbleExpandedOrSuppressed || lastContentForSender == bubbleContentKey || (isMessengerSecondaryBubble && now - lastTimeForSender < 3000L)) {
+            val hasActiveIslandForSender = islandIdToSenderKey.values.any { it == senderKey }
+            if (isBubbleExpandedOrSuppressed || lastContentForSender == bubbleContentKey || (isMessengerSecondaryBubble && (hasActiveIslandForSender || now - lastTimeForSender < 15_000L))) {
                 return
             }
         }
@@ -910,17 +911,18 @@ class DynamicNotificationService : NotificationListenerService() {
     }
 
     /**
-     * Nhận diện thông báo đang THỰC SỰ gắn với cửa sổ Bong bóng chat đang mở (Android 11+ Bubble):
+     * Nhận diện thông báo đang gắn trực tiếp với cửa sổ Bong bóng chat (Android 11+ Bubble / Messenger Chat Head):
      * - Cờ `Notification.FLAG_BUBBLE` (0x1000) đang bật
-     * - Hoặc `bubbleMetadata` đánh dấu đang mở rộng / tự ẩn thông báo trong khay (`isNotificationSuppressed` / `autoExpandBubble`).
-     * Lưu ý: KHÔNG coi `bubbleMetadata != null` đơn thuần là bong bóng đang mở vì Messenger luôn đính kèm
-     * `bubbleMetadata` vào mọi tin nhắn thường ngay cả khi không mở bong bóng.
+     * - `bubbleMetadata` đánh dấu đang mở rộng / ẩn thông báo trong khay
+     * - Hoặc thông báo bong bóng phụ của `com.facebook.orca` (`id in 20000..20999`) để tránh hủy nhầm gây vòng lặp hiện bong bóng liên tục.
+     * Lưu ý: Tin nhắn Messenger thông thường (ngoài dải `20000..20999` và không bật `FLAG_BUBBLE`) vẫn được xử lý & xếp thẻ gọn như Zalo.
      */
     private fun isBubbleAttachedNotification(sbn: StatusBarNotification): Boolean {
         val notif = sbn.notification ?: return false
         if ((notif.flags and Notification.FLAG_BUBBLE) != 0) return true
         val bm = try { notif.bubbleMetadata } catch (_: Throwable) { null }
         if (bm != null && (bm.isNotificationSuppressed || bm.autoExpandBubble)) return true
+        if (sbn.packageName == "com.facebook.orca" && sbn.id in 20000..20999) return true
         return false
     }
 

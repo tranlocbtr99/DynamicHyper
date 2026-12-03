@@ -293,25 +293,25 @@ private fun LiquidBentoTile(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
-    val bgTop by animateColorAsState(
-        targetValue = if (active) accentColor.copy(alpha = 0.34f) else Color(0xD412243F),
+    val bgStart by animateColorAsState(
+        targetValue = if (active) accentColor.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.07f),
         animationSpec = LiquidSprings.mercury(),
-        label = "bentoBgTop"
+        label = "bentoBgStart"
     )
-    val bgBot by animateColorAsState(
-        targetValue = if (active) Color(0xD008162B) else Color(0xD6061020),
+    val bgEnd by animateColorAsState(
+        targetValue = if (active) Color(0x66071528) else Color(0x52061020),
         animationSpec = LiquidSprings.mercury(),
-        label = "bentoBgBot"
+        label = "bentoBgEnd"
     )
-    val borderTop by animateColorAsState(
-        targetValue = if (active) Color.White.copy(alpha = 0.56f) else Color.White.copy(alpha = 0.30f),
+    val borderStart by animateColorAsState(
+        targetValue = if (active) accentColor.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.22f),
         animationSpec = LiquidSprings.mercury(),
-        label = "bentoBorderTop"
+        label = "bentoBorderStart"
     )
-    val borderBot by animateColorAsState(
-        targetValue = if (active) accentColor.copy(alpha = 0.62f) else OceanGlowCyan.copy(alpha = 0.16f),
+    val borderEnd by animateColorAsState(
+        targetValue = if (active) Color.White.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.05f),
         animationSpec = LiquidSprings.mercury(),
-        label = "bentoBorderBot"
+        label = "bentoBorderEnd"
     )
     val shape = RoundedCornerShape(24.dp)
 
@@ -319,15 +319,14 @@ private fun LiquidBentoTile(
         modifier = modifier
             .height(98.dp)
             .shadow(
-                elevation = if (active) 18.dp else 14.dp,
+                elevation = if (active) 12.dp else 8.dp,
                 shape = shape,
-                ambientColor = if (active) accentColor.copy(alpha = 0.52f) else Color.Black.copy(alpha = 0.78f),
-                spotColor = Color.Black.copy(alpha = 0.90f)
+                ambientColor = if (active) accentColor.copy(alpha = 0.30f) else Color.Black.copy(alpha = 0.30f),
+                spotColor = Color.Black.copy(alpha = 0.40f)
             )
             .clip(shape)
-            .background(Brush.verticalGradient(listOf(bgTop, bgBot)))
-            .dropletSpecularSheen(cornerRadius = 24.dp, intensity = if (active) 1.05f else 0.85f)
-            .border(1.15.dp, Brush.verticalGradient(listOf(borderTop, borderBot)), shape)
+            .background(Brush.linearGradient(listOf(bgStart, bgEnd)))
+            .border(0.7.dp, Brush.linearGradient(listOf(borderStart, borderEnd)), shape)
             .liquidPress(rippleColor = accentColor, onClick = onClick)
             .padding(14.dp),
         verticalArrangement = Arrangement.SpaceBetween

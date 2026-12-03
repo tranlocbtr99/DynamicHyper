@@ -941,12 +941,10 @@ private fun HeaderGlassCircleButton(
 ) {
     Box(
         modifier = Modifier
-            .shadow(10.dp, CircleShape, ambientColor = tint.copy(alpha = 0.4f), spotColor = Color.Black.copy(alpha = 0.85f))
             .size(38.dp)
             .clip(CircleShape)
-            .background(Brush.verticalGradient(listOf(Color(0xD0162A46), Color(0xCC0A182B))))
-            .dropletSpecularSheen(cornerRadius = 19.dp, intensity = 0.9f)
-            .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.42f), tint.copy(alpha = 0.25f))), CircleShape)
+            .background(Color.White.copy(alpha = 0.08f))
+            .border(0.65.dp, Brush.linearGradient(listOf(Color.White.copy(alpha = 0.28f), tint.copy(alpha = 0.14f))), CircleShape)
             .liquidPress(rippleColor = tint, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
