@@ -1435,3 +1435,292 @@ private fun SceneCornerIcon(icon: ImageVector, tint: Color, onClick: () -> Unit)
         Icon(icon, null, tint = tint, modifier = Modifier.size(14.dp))
     }
 }
+
+/**
+ * Thẻ bung Bản đồ Mini Chỉ Đường (Google Maps) chuẩn Kính Lỏng 3.0:
+ * - Khi bật Bản đồ Mini (PRO) & có quyền GPS: vẽ bản đồ đường phố nền tối thực tế xoay theo hướng xe (Heading-up)
+ *   + chấm mũi tên định vị xanh ở tâm.
+ * - Khi không có GPS/mạng/chưa bật: tự động chuyển sang radar dẫn đường Kính Lỏng mượt mà.
+ * - Phủ HUD chỉ đường trực tiếp từ Google Maps: mũi tên rẽ thật, khoảng cách, tên đường, ETA, nút Mở Maps & Thoát.
+ */
+@Composable
+fun FullBleedNavigationScene(
+    snapshot: LiquidIslandStateBus.IslandSnapshot,
+    tiltX: Float = 0f,
+    touchPos: Offset = Offset.Unspecified,
+    touchTriggerId: Long = 0L,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    val prefs = remember(context) { com.ltm.dynamichyper.data.PreferencesManager(context) }
+    val miniMapPref by prefs.isNavMiniMapEnabled.collectAsState(initial = true)
+    val hasProAccess = remember {
+        com.ltm.dynamichyper.billing.LicenseManager.hasAccess(
+            com.ltm.dynamichyper.billing.ProFeature.ANIMATED_IDLE_STYLES
+        )
+    }
+    val useLiveMiniMap = miniMapPref && hasProAccess
+    val locState = rememberNavLocationState(enabled = useLiveMiniMap)
+
+    val zoom = NavMiniMapTileProvider.DEFAULT_ZOOM
+    val tileCoord = remember(locState.lat, locState.lon, locState.hasFix) {
+        if (locState.hasFix) NavMiniMapTileProvider.latLonToTileDouble(locState.lat, locState.lon, zoom) else null
+    }
+    val centerTileX = tileCoord?.x?.toInt() ?: 0
+    val centerTileY = tileCoord?.y?.toInt() ?: 0
+    var tileVersion by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(centerTileX, centerTileY, locState.hasFix, useLiveMiniMap) {
+        if (!useLiveMiniMap || !locState.hasFix) return@LaunchedEffect
+        for (dy in -1..1) {
+            for (dx in -1..1) {
+                val bmp = NavMiniMapTileProvider.loadTileIfNeeded(zoom, centerTileX + dx, centerTileY + dy)
+                if (bmp != null) tileVersion++
+            }
+        }
+    }
+
+    val smoothBearing by animateFloatAsState(
+        targetValue = locState.bearingDeg,
+        animationSpec = tween(durationMillis = 220, easing = LinearEasing),
+        label = "navBearing"
+    )
+    val pulseAnim = rememberInfiniteTransition(label = "navRadarPulse")
+    val radarPulse by pulseAnim.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(1800, easing = FastOutSlowInEasing), RepeatMode.Restart),
+        label = "navRadarCircle"
+    )
+
+    val navGreen = Color(0xFF30D158)
+    val navBlue = Color(0xFF38BDF8)
+
+    Box(modifier = Modifier.fillMaxWidth().height(206.dp)) {
+        if (useLiveMiniMap && tileCoord != null) {
+            // Nền Bản đồ Đường phố tối thực tế xoay theo hướng xe (Heading-up)
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val ver = tileVersion // đọc state để re-draw ngay khi mảnh tile tải xong
+                if (ver < 0) return@Canvas
+                drawRect(Color(0xFF0A1220))
+                val tilePx = 280f
+                val cx = size.width * 0.5f
+                val cy = size.height * 0.56f
+                val fracX = (tileCoord.x - centerTileX).toFloat()
+                val fracY = (tileCoord.y - centerTileY).toFloat()
+
+                drawContext.canvas.save()
+                drawContext.canvas.translate(cx, cy)
+                drawContext.canvas.rotate(-smoothBearing)
+                for (dy in -1..1) {
+                    for (dx in -1..1) {
+                        val bmp = NavMiniMapTileProvider.getCachedTile(zoom, centerTileX + dx, centerTileY + dy)
+                        if (bmp != null) {
+                            val left = (dx - fracX) * tilePx
+                            val top = (dy - fracY) * tilePx
+                            drawImage(
+                                image = bmp.asImageBitmap(),
+                                dstOffset = androidx.compose.ui.unit.IntOffset(left.toInt(), top.toInt()),
+                                dstSize = androidx.compose.ui.unit.IntSize(tilePx.toInt() + 1, tilePx.toInt() + 1)
+                            )
+                        }
+                    }
+                }
+                drawContext.canvas.restore()
+
+                // Quầng sáng radar + mũi tên định vị xe ngay giữa bản đồ
+                val puckCenter = Offset(cx, cy)
+                drawCircle(
+                    color = navBlue.copy(alpha = (1f - radarPulse) * 0.42f),
+                    radius = 12f + radarPulse * 28f,
+                    center = puckCenter
+                )
+                drawCircle(color = Color.White, radius = 9.5f, center = puckCenter)
+                drawCircle(color = Color(0xFF0A84FF), radius = 7f, center = puckCenter)
+            }
+        } else {
+            // Fallback mượt mà: nền Kính Lỏng AGSL + Radar dẫn đường
+            LiquidCardAgslBackdrop(
+                baseColor = Color(0xFF061A16),
+                accentA = navGreen,
+                accentB = navBlue,
+                tiltX = tiltX,
+                touchPos = touchPos,
+                touchTriggerId = touchTriggerId
+            )
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val c = Offset(size.width * 0.78f, size.height * 0.52f)
+                drawCircle(
+                    color = navGreen.copy(alpha = (1f - radarPulse) * 0.28f),
+                    radius = 18f + radarPulse * 54f,
+                    center = c,
+                    style = Stroke(width = 2f)
+                )
+                drawCircle(
+                    color = navGreen.copy(alpha = 0.22f),
+                    radius = 28f,
+                    center = c,
+                    style = Stroke(width = 1.2f)
+                )
+            }
+        }
+
+        // Lớp gradient mờ phía trên & dưới giúp chữ chỉ đường luôn sắc nét trên mọi đoạn bản đồ
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        0.0f to Color(0xCC060D1A),
+                        0.42f to Color(0x33060D1A),
+                        0.68f to Color(0x44060D1A),
+                        1.0f to Color(0xDD060D1A)
+                    )
+                )
+        )
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            // Hàng trên: Mũi tên rẽ Google Maps + Khoảng cách + Tên đường
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(navGreen.copy(alpha = 0.26f))
+                        .border(0.8.dp, Color.White.copy(alpha = 0.34f), RoundedCornerShape(14.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    val bmp = snapshot.artwork
+                    if (bmp != null) {
+                        Image(
+                            bitmap = bmp.asImageBitmap(),
+                            contentDescription = null,
+                            modifier = Modifier.size(34.dp).clip(CircleShape)
+                        )
+                    } else {
+                        Icon(Icons.Default.Navigation, null, tint = Color.White, modifier = Modifier.size(22.dp))
+                    }
+                }
+                Spacer(modifier = Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (snapshot.badgeText.isNotBlank()) {
+                            Text(
+                                text = snapshot.badgeText,
+                                color = navGreen,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                maxLines = 1
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                        }
+                        Text(
+                            text = snapshot.title.ifBlank { "Đang chỉ đường" },
+                            color = Color.White,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    if (snapshot.subtitle.isNotBlank()) {
+                        Text(
+                            text = snapshot.subtitle,
+                            color = Color.White.copy(alpha = 0.80f),
+                            fontSize = 11.5.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                if (useLiveMiniMap && locState.hasFix && locState.speedKmh > 0) {
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.48f))
+                            .border(0.65.dp, Color.White.copy(alpha = 0.26f), CircleShape)
+                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                    ) {
+                        Text(
+                            text = "${locState.speedKmh} km/h",
+                            color = Color.White,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
+
+            // Hàng dưới: ETA + nút Mở Maps & Thoát dẫn đường
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                    Text(
+                        text = if (snapshot.etaText.isNotBlank()) snapshot.etaText else "Google Maps",
+                        color = Color.White,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = when {
+                            useLiveMiniMap && locState.hasFix -> "Bản đồ trực tiếp · Heading-up"
+                            useLiveMiniMap && !locState.hasPermission -> "Cấp quyền vị trí để hiện bản đồ"
+                            else -> "Chỉ đường trực tiếp"
+                        },
+                        color = Color.White.copy(alpha = 0.65f),
+                        fontSize = 10.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(navGreen.copy(alpha = 0.30f))
+                            .border(0.7.dp, Color.White.copy(alpha = 0.35f), CircleShape)
+                            .liquidPress(rippleColor = navGreen, onClick = {
+                                try { snapshot.contentIntent?.send() } catch (_: Exception) {}
+                                onDismiss()
+                            })
+                            .padding(horizontal = 12.dp, vertical = 7.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("Mở Maps", color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                    }
+
+                    if (snapshot.primaryActionIntent != null) {
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(CoralRed.copy(alpha = 0.30f))
+                                .border(0.7.dp, Color.White.copy(alpha = 0.30f), CircleShape)
+                                .liquidPress(rippleColor = CoralRed, onClick = {
+                                    try { snapshot.primaryActionIntent.send() } catch (_: Exception) {}
+                                    onDismiss()
+                                })
+                                .padding(horizontal = 11.dp, vertical = 7.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("Thoát", color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

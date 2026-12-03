@@ -424,6 +424,7 @@ private fun FloatingLiquidExpandCard(
                     LiquidIslandStateBus.IslandKind.CHARGING -> FullBleedBatteryOrChargingScene(snap, true, tiltX, touchPos, touchTriggerId, onOpenApp)
                     LiquidIslandStateBus.IslandKind.MEDIA -> FullBleedMediaScene(snap, onDismiss = { dismissSmooth() })
                     LiquidIslandStateBus.IslandKind.NOTIFICATION -> FullBleedNotificationScene(snap, onDismiss = { dismissSmooth() })
+                    LiquidIslandStateBus.IslandKind.NAVIGATION -> FullBleedNavigationScene(snap, tiltX, touchPos, touchTriggerId, onDismiss = { dismissSmooth() })
                     LiquidIslandStateBus.IslandKind.CALL -> FullBleedCallScene(snap, onDismiss = { dismissSmooth() })
                     else -> if (snap != null) FullBleedSystemStatusScene(snap, onOpenApp = onOpenApp) else FullBleedWeatherScene(tiltX, touchPos, touchTriggerId, onOpenApp)
                 }

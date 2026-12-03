@@ -224,6 +224,7 @@ private fun UniversalLiquidExpandContainer(
                         LiquidIslandStateBus.IslandKind.CHARGING -> FullBleedBatteryOrChargingScene(snap, isChargingMode = true, onOpenApp = onOpenApp)
                         LiquidIslandStateBus.IslandKind.MEDIA -> FullBleedMediaScene(snap, onDismiss = { dismissSmooth() })
                         LiquidIslandStateBus.IslandKind.NOTIFICATION -> FullBleedNotificationScene(snap, onDismiss = { dismissSmooth() })
+                        LiquidIslandStateBus.IslandKind.NAVIGATION -> FullBleedNavigationScene(snap, onDismiss = { dismissSmooth() })
                         LiquidIslandStateBus.IslandKind.CALL -> FullBleedCallScene(snap, onDismiss = { dismissSmooth() })
                         else -> FullBleedSystemStatusScene(snap, onOpenApp = onOpenApp)
                     }

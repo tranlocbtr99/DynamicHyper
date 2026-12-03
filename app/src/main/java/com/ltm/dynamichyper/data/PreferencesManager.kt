@@ -69,6 +69,7 @@ class PreferencesManager(private val context: Context) {
         // Liquid Glass 2.0 Island Options (tất cả đều bật/tắt độc lập)
         val KEY_LIQUID_NOTIFICATION_STYLE = booleanPreferencesKey("liquid_notification_style")
         val KEY_ANIMATED_IDLE_EXPAND = booleanPreferencesKey("animated_idle_expand")
+        val KEY_NAV_MINIMAP_ENABLED = booleanPreferencesKey("nav_minimap_enabled")
 
         // DynamicHyper PRO Billing & Ed25519 Signed License
         val KEY_LICENSE_TOKEN = stringPreferencesKey("license_signed_token")
@@ -85,6 +86,7 @@ class PreferencesManager(private val context: Context) {
 
     val isLiquidNotificationStyle: Flow<Boolean> = context.dataStore.data.map { it[KEY_LIQUID_NOTIFICATION_STYLE] ?: true }
     val isAnimatedIdleExpandEnabled: Flow<Boolean> = context.dataStore.data.map { it[KEY_ANIMATED_IDLE_EXPAND] ?: true }
+    val isNavMiniMapEnabled: Flow<Boolean> = context.dataStore.data.map { it[KEY_NAV_MINIMAP_ENABLED] ?: true }
 
     val licenseToken: Flow<String> = context.dataStore.data.map { it[KEY_LICENSE_TOKEN] ?: "" }
     val lastTrustedTime: Flow<Long> = context.dataStore.data.map { it[KEY_LAST_TRUSTED_TIME] ?: 0L }
@@ -106,6 +108,10 @@ class PreferencesManager(private val context: Context) {
 
     suspend fun setAnimatedIdleExpandEnabled(enabled: Boolean) {
         context.dataStore.edit { it[KEY_ANIMATED_IDLE_EXPAND] = enabled }
+    }
+
+    suspend fun setNavMiniMapEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[KEY_NAV_MINIMAP_ENABLED] = enabled }
     }
 
     suspend fun setNotifFixCoreGmsEnabled(enabled: Boolean) {

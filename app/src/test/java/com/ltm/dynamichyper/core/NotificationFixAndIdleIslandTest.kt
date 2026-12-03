@@ -171,4 +171,21 @@ class NotificationFixAndIdleIslandTest {
             )
         )
     }
+
+    @Test
+    fun navigationMiniMap_computesSlippyTilesAndParsesGoogleMapsEta() {
+        // TP.HCM (10.7769, 106.7009) ở zoom 16 -> x ~ 52192.4, y ~ 30794.4
+        val tile = com.ltm.dynamichyper.feature.islands.NavMiniMapTileProvider.latLonToTileDouble(10.7769, 106.7009, 16)
+        assertTrue(tile.x in 52190.0..52195.0)
+        assertTrue(tile.y in 30790.0..30800.0)
+
+        assertEquals(
+            "250m",
+            com.ltm.dynamichyper.feature.islands.NavigationIslandManager.extractCompactDistance("250 m · Rẽ phải vào Nguyễn Trãi")
+        )
+        assertEquals(
+            "12 phút (4,2 km) · 09:05",
+            com.ltm.dynamichyper.feature.islands.NavigationIslandManager.extractEtaText("12 phút (4,2 km) · 09:05", "")
+        )
+    }
 }

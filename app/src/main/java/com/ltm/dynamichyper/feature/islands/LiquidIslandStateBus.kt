@@ -16,6 +16,7 @@ object LiquidIslandStateBus {
 
     enum class IslandKind(val priority: Int) {
         CALL(100),
+        NAVIGATION(90),
         NOTIFICATION(85),
         MEDIA(75),
         CHARGING(70),

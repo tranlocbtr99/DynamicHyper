@@ -120,6 +120,29 @@ object NavigationIslandManager {
                 "hidden_pixel" to FocusProtocolHelper.HIDDEN_PIXEL_BITMAP
             )
 
+            // Xuất trạng thái chỉ đường lên LiquidIslandStateBus để bung thẻ Bản đồ Mini 3.0
+            val subText = sbn?.notification?.extras?.getCharSequence(android.app.Notification.EXTRA_SUB_TEXT)?.toString().orEmpty()
+            val etaText = extractEtaText(subText, content)
+            val exitAction = sbn?.notification?.actions?.firstOrNull { act ->
+                val lbl = act.title?.toString()?.lowercase().orEmpty()
+                lbl.contains("thoát") || lbl.contains("exit") || lbl.contains("stop") || lbl.contains("dừng")
+            }
+            LiquidIslandStateBus.publish(
+                LiquidIslandStateBus.IslandSnapshot(
+                    kind = LiquidIslandStateBus.IslandKind.NAVIGATION,
+                    title = title.ifBlank { "Đang chỉ đường" },
+                    subtitle = content.ifBlank { "Theo dõi lộ trình Google Maps" },
+                    badgeText = shortDistance,
+                    etaText = etaText,
+                    accentHex = "#30D158",
+                    packageName = sbn?.packageName ?: "com.google.android.apps.maps",
+                    artwork = navBmp,
+                    contentIntent = sbn?.notification?.contentIntent,
+                    primaryActionLabel = exitAction?.title?.toString() ?: "Thoát",
+                    primaryActionIntent = exitAction?.actionIntent
+                )
+            )
+
             val notification = FocusProtocolHelper.buildFocusNotification(
                 context = context,
                 title = title.ifBlank { "Chỉ Đường" },
@@ -136,17 +159,24 @@ object NavigationIslandManager {
 
             IdleIslandManager.setBlockerStatic("nav", true)
             FocusProtocolHelper.postNotificationSafely(context, NAV_ISLAND_ID, notification)
-            AppLogger.d(TAG, "Đã gửi Đảo Dẫn Đường: $title - $content (pill=$shortDistance)")
+            AppLogger.d(TAG, "Đã gửi Đảo Dẫn Đường: $title - $content (pill=$shortDistance, eta=$etaText)")
         } catch (e: Exception) {
             AppLogger.e(TAG, "Lỗi hiển thị đảo dẫn đường: ${e.message}")
         }
     }
 
-    private fun extractCompactDistance(combined: String): String? {
+    internal fun extractCompactDistance(combined: String): String? {
         val m = Regex("(\\d+(?:[.,]\\d+)?)\\s?(km|m|phút|min)\\b", RegexOption.IGNORE_CASE).find(combined) ?: return null
         val num = m.groupValues[1]
         val unit = m.groupValues[2].lowercase().let { if (it == "phút") "p" else it }
         return "$num$unit".take(8)
+    }
+
+    internal fun extractEtaText(subText: String, fallbackContent: String): String {
+        val cleanSub = subText.trim()
+        if (cleanSub.isNotBlank()) return cleanSub.take(42)
+        val etaMatch = Regex("(\\d+\\s?(?:giờ|h|phút|min)[^·\\n]{0,24})", RegexOption.IGNORE_CASE).find(fallbackContent)
+        return etaMatch?.value?.trim()?.take(42) ?: ""
     }
 
     @Suppress("DEPRECATION")
@@ -189,6 +219,7 @@ object NavigationIslandManager {
     }
 
     fun hideNavIsland(context: Context) {
+        LiquidIslandStateBus.clear(LiquidIslandStateBus.IslandKind.NAVIGATION)
         com.ltm.dynamichyper.core.IslandProbe.cancelTrack(NAV_ISLAND_ID)
         com.ltm.dynamichyper.core.ShizukuEngine.clearPostedActiveId(NAV_ISLAND_ID)
         try {

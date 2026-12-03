@@ -1,5 +1,8 @@
 package com.ltm.dynamichyper.ui.screens.dashboard
 
+import android.Manifest
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
@@ -68,6 +71,11 @@ internal fun IslandsTabScreen(
     val isBluetoothEnabled by prefs.isBluetoothIslandEnabled.collectAsState(initial = true)
     val isPaletteColor by prefs.isPaletteColorEnabled.collectAsState(initial = true)
     val isPersistentMode by prefs.isPersistentMode.collectAsState(initial = true)
+    val isNavMiniMap by prefs.isNavMiniMapEnabled.collectAsState(initial = true)
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val locationPermLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { _ -> }
     var showPaywall by remember { mutableStateOf(false) }
 
     if (showPaywall) {
@@ -271,6 +279,30 @@ internal fun IslandsTabScreen(
                 subtitle = "Tự đồng bộ sắc độ sóng âm theo ảnh bìa bài hát",
                 checked = isPaletteColor,
                 onCheckedChange = { scope.launch { prefs.setPaletteColorEnabled(it) } }
+            )
+            HorizontalDivider(color = GlassBorderSubtle, modifier = Modifier.padding(vertical = 4.dp))
+            LiquidSettingRow(
+                title = "Bản đồ mini trên Đảo Chỉ đường (PRO)",
+                subtitle = "Hiện bản đồ đường phố tối thực tế xoay theo hướng xe khi chạm bung Đảo Google Maps (chỉ bật GPS lúc mở thẻ, không tốn pin nền)",
+                checked = isNavMiniMap,
+                onCheckedChange = { enabled ->
+                    if (enabled && !com.ltm.dynamichyper.billing.LicenseManager.hasAccess(
+                            com.ltm.dynamichyper.billing.ProFeature.ANIMATED_IDLE_STYLES
+                        )
+                    ) {
+                        showPaywall = true
+                        return@LiquidSettingRow
+                    }
+                    scope.launch { prefs.setNavMiniMapEnabled(enabled) }
+                    if (enabled && !com.ltm.dynamichyper.feature.islands.NavMiniMapTileProvider.hasLocationPermission(context)) {
+                        locationPermLauncher.launch(
+                            arrayOf(
+                                Manifest.permission.ACCESS_FINE_LOCATION,
+                                Manifest.permission.ACCESS_COARSE_LOCATION
+                            )
+                        )
+                    }
+                }
             )
             HorizontalDivider(color = GlassBorderSubtle, modifier = Modifier.padding(vertical = 4.dp))
             LiquidSettingRow(
