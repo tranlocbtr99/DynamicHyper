@@ -224,47 +224,152 @@ object ShizukuEngine {
         }
     }
 
+    enum class XmsfLockTier(val label: String) {
+        FULL_LOCKED("Khóa mạng đầy đủ (Wi-Fi + 4G)"),
+        PARTIAL_BG_ONLY("Chỉ hạn chế nền (chưa chặn được Wi-Fi)"),
+        SKIPPED_GLOBAL_NOT_NEEDED("Bỏ qua an toàn trên ROM Global (Đảo hoạt động bình thường)"),
+        NOT_NEEDED_NO_XMSF("Không có gói XMSF trên ROM"),
+        FAILED("Không thể khóa trên ROM này")
+    }
+
+    data class XmsfBypassReport(
+        val tier: XmsfLockTier,
+        val romVariant: RomDiagnostics.RomVariant,
+        val sdkInt: Int,
+        val shizukuUid: Int,
+        val xmsfUid: Int = -1,
+        val ipcFirewallOk: Boolean = false,
+        val ipcBackend: String = "none",
+        val pkgNetOk: Boolean = false,
+        val netPolicyOk: Boolean = false,
+        val appOpsOk: Boolean = false,
+        val forceStopOk: Boolean = false
+    ) {
+        fun summary(): String =
+            "${tier.label} [ROM=${romVariant.name}, SDK=$sdkInt, shizukuUid=$shizukuUid, " +
+                "ipcFw=$ipcFirewallOk($ipcBackend), pkgNet=$pkgNetOk, netPolicy=$netPolicyOk, appOps=$appOpsOk, stop=$forceStopOk]"
+    }
+
+    @Volatile
+    var lastXmsfReport: XmsfBypassReport? = null
+        private set
+
+    fun getShizukuUidSafe(): Int = try {
+        if (isShizukuAvailable()) Shizuku.getUid() else -1
+    } catch (_: Throwable) {
+        -1
+    }
+
+    /**
+     * Kiểm tra lệnh shell thực sự thành công (exitCode == 0 và không chứa lỗi SecurityException / Unknown command).
+     */
+    internal fun isShellCommandCleanSuccess(exitCode: Int, output: String): Boolean {
+        if (exitCode != 0) return false
+        val low = output.lowercase()
+        return !low.contains("securityexception") &&
+            !low.contains("unknown command") &&
+            !low.contains("permission denial") &&
+            !low.contains("error:") &&
+            !low.contains("exception:")
+    }
+
+    /**
+     * Chính sách thông minh theo ROM:
+     * - China ROM: luôn cần khóa XMSF để chặn cloud whitelist xóa Đảo.
+     * - Global / EEA / IN / ID / TW / RU / Xiaomi.eu: mặc định BỎ QUA khóa XMSF (bảo toàn Mi Cloud, Find Device, Mi Fitness)
+     *   khi `canShowFocus != false` và chưa ghi nhận đảo bị xóa; chỉ tự khóa nếu `canShowFocus == false`, `lostIslands > 0` hoặc `forceLock == true`.
+     */
+    internal fun shouldApplyXmsfLock(
+        romVariant: RomDiagnostics.RomVariant,
+        canShowFocus: Boolean?,
+        lostIslands: Int,
+        forceLock: Boolean
+    ): Boolean {
+        if (forceLock) return true
+        if (romVariant == RomDiagnostics.RomVariant.CHINA) return true
+        if (canShowFocus == false) return true
+        if (lostIslands > 0) return true
+        return false
+    }
+
+    internal fun classifyXmsfTier(
+        ipcFirewallOk: Boolean,
+        pkgNetOk: Boolean,
+        netPolicyOk: Boolean,
+        appOpsOk: Boolean
+    ): XmsfLockTier = when {
+        ipcFirewallOk || pkgNetOk -> XmsfLockTier.FULL_LOCKED
+        netPolicyOk || appOpsOk -> XmsfLockTier.PARTIAL_BG_ONLY
+        else -> XmsfLockTier.FAILED
+    }
+
+    /**
+     * Tạo danh sách lệnh cấp quyền tương thích chuẩn từng phiên bản Android (13 / 14 / 15 / 16+)
+     * và từng mức quyền Shizuku (Root uid=0 vs ADB Shell uid=2000).
+     */
+    internal fun buildGrantCommandPlan(
+        packageName: String,
+        myUid: Int,
+        targetProtocol: Int,
+        sdkInt: Int,
+        shizukuUid: Int
+    ): List<String> = buildList {
+        add("cmd notification allow_listener $packageName/com.ltm.dynamichyper.service.DynamicNotificationService")
+        add("dumpsys deviceidle whitelist +$packageName")
+        add("am set-standby-bucket $packageName active")
+        add("dumpsys greezer LM add $packageName")
+        if (myUid > 0) {
+            add("cmd netpolicy add restrict-background-whitelist $myUid")
+        }
+        // `persist.sys.*` chỉ ghi được khi Shizuku chạy quyền Root (uid=0); trên ADB Shell (uid=2000) SELinux luôn chặn
+        if (shizukuUid == 0) {
+            add("setprop persist.sys.feature.island true")
+        }
+        add("settings put system notification_focus_protocol $targetProtocol")
+        add("cmd appops set $packageName AUTO_START allow")
+        add("cmd appops set $packageName RUN_IN_BACKGROUND allow")
+        add("cmd appops set $packageName RUN_ANY_IN_BACKGROUND allow")
+        add("cmd appops set $packageName START_FOREGROUND allow")
+        add("cmd appops set $packageName 10008 allow")
+        add("cmd appops set $packageName 10020 allow")
+        add("cmd appops set $packageName 10021 allow")
+        add("cmd appops set $packageName 10033 allow")
+        add("cmd appops set $packageName 10042 allow")
+        add("cmd appops set $packageName SYSTEM_ALERT_WINDOW allow")
+        add("pm grant $packageName android.permission.POST_NOTIFICATIONS")
+        add("pm grant $packageName android.permission.BLUETOOTH_CONNECT")
+        add("pm grant $packageName android.permission.WRITE_SECURE_SETTINGS")
+        // Quyền Promoted Live Updates chỉ tồn tại từ Android 16 (API 36 / HyperOS 3)
+        if (sdkInt >= 36) {
+            add("cmd appops set $packageName POST_PROMOTED_NOTIFICATIONS allow")
+            add("pm grant $packageName android.permission.POST_PROMOTED_NOTIFICATIONS")
+        }
+    }
+
     /**
      * Tự động áp dụng toàn bộ tối ưu hóa HyperOS chỉ với 1-chạm.
      * Sau khi hàm này chạy xong, người dùng có thể tắt Gỡ lỗi không dây và tắt cả Tùy chọn nhà phát triển.
      */
-    fun applyOneTouchOptimizations(context: Context): Boolean {
+    fun applyOneTouchOptimizations(context: Context, forceXmsfLock: Boolean = false): Boolean {
         val packageName = context.packageName
         val targetProtocol = FocusProtocolHelper.getFocusProtocolVersion(context)
+        val sdkInt = android.os.Build.VERSION.SDK_INT
+        val shizukuUid = getShizukuUidSafe()
 
         val myUid = try { context.packageManager.getPackageUid(packageName, 0) } catch (_: Throwable) { -1 }
-        val commands = buildList {
-            add("cmd notification allow_listener $packageName/com.ltm.dynamichyper.service.DynamicNotificationService")
-            add("dumpsys deviceidle whitelist +$packageName")
-            add("am set-standby-bucket $packageName active")
-            add("dumpsys greezer LM add $packageName")
-            if (myUid > 0) {
-                add("cmd netpolicy add restrict-background-whitelist $myUid")
-            }
-            add("setprop persist.sys.feature.island true")
-            add("settings put system notification_focus_protocol $targetProtocol")
-            add("cmd appops set $packageName AUTO_START allow")
-            add("cmd appops set $packageName RUN_IN_BACKGROUND allow")
-            add("cmd appops set $packageName RUN_ANY_IN_BACKGROUND allow")
-            add("cmd appops set $packageName START_FOREGROUND allow")
-            add("cmd appops set $packageName 10008 allow")
-            add("cmd appops set $packageName 10020 allow")
-            add("cmd appops set $packageName 10021 allow")
-            add("cmd appops set $packageName 10033 allow")
-            add("cmd appops set $packageName 10042 allow")
-            add("cmd appops set $packageName SYSTEM_ALERT_WINDOW allow")
-            add("cmd appops set $packageName POST_PROMOTED_NOTIFICATIONS allow")
-            add("pm grant $packageName android.permission.POST_NOTIFICATIONS")
-            add("pm grant $packageName android.permission.POST_PROMOTED_NOTIFICATIONS")
-            add("pm grant $packageName android.permission.BLUETOOTH_CONNECT")
-            add("pm grant $packageName android.permission.WRITE_SECURE_SETTINGS")
-        }
+        val commands = buildGrantCommandPlan(
+            packageName = packageName,
+            myUid = myUid,
+            targetProtocol = targetProtocol,
+            sdkInt = sdkInt,
+            shizukuUid = shizukuUid
+        )
 
         var successCount = 0
         for (cmd in commands) {
             val (code, out) = execCommand(cmd)
             Log.d(TAG, "Exec: $cmd -> code $code, out: $out")
-            if (code == 0) {
+            if (isShellCommandCleanSuccess(code, out)) {
                 successCount++
             } else {
                 AppLogger.w(TAG, "Bỏ qua lệnh không hỗ trợ trên ROM này: $cmd (exit=$code ${out.take(80)})")
@@ -272,68 +377,131 @@ object ShizukuEngine {
         }
         NotificationFixEngine.addToMilletNoRestrict(listOf(packageName))
 
-        val xmsfOk = applyXmsfBypass(context)
+        val xmsfOk = applyXmsfBypass(context, forceLock = forceXmsfLock)
         if (successCount > 0 || xmsfOk) {
             markOneTimeActivated(context)
             AppLogger.i(
                 TAG,
-                "✓ Đã kích hoạt Chế độ Độc Lập 1-Chạm ($successCount/${commands.size} lệnh thành công, khóa XMSF=$xmsfOk). " +
-                    "Có thể tắt Tùy chọn nhà phát triển & Shizuku mà Đảo vẫn hiển thị 24/7!"
+                "✓ Đã kích hoạt Chế độ Độc Lập 1-Chạm ($successCount/${commands.size} lệnh thành công, " +
+                    "XMSF=${lastXmsfReport?.tier?.name ?: xmsfOk})."
             )
         }
         return successCount > 0 || xmsfOk
     }
 
     /**
-     * Khóa mạng và đóng băng vĩnh viễn tiến trình `com.xiaomi.xmsf` qua 4 tầng hệ thống:
-     * 1. ShizukuHook IPC (`IConnectivityManager`, `INetworkManagementService` Chain 9 & Chain 3, `INetworkPolicyManager`, `IActivityManager.forceStopPackage`)
-     * 2. Connectivity shell chain-3 & `set-package-networking-enabled false com.xiaomi.xmsf`
-     * 3. NetworkPolicy `restrict-background-blacklist` (lưu bền vững trong `/data/system/netpolicy.xml`)
-     * 4. AppOps `RUN_IN_BACKGROUND`, `RUN_ANY_IN_BACKGROUND`, `WAKE_LOCK` -> `ignore` + `set-standby-bucket restricted` + `am force-stop`
-     *
-     * Nhờ cả 4 tầng đều ghi xuống `/data/system/` và giết sạch socket đang mở của XMSF,
-     * ngay cả khi người dùng tắt Tùy chọn nhà phát triển (Developer Options), XMSF không thể thức dậy xóa Đảo!
+     * Khóa mạng và hạn chế nền `com.xiaomi.xmsf` tương thích đa ROM (Android 13–16, HyperOS 1–3):
+     * - KHÔNG bật `chain3` (`FIREWALL_CHAIN_STANDBY`) để tuyệt đối không ảnh hưởng mạng nền app khác.
+     * - Tự động bỏ qua an toàn trên ROM Global/EEA/Xiaomi.eu nếu Focus Island đang chạy bình thường (`canShowFocus != false` & `lost == 0`).
+     * - Phân tách chính xác tầng chặn mạng Wi-Fi+4G (`OEM_DENY_CHAIN=9` hoặc `set-package-networking-enabled false` trên API 34+)
+     *   với tầng hạn chế nền (`netpolicy` + `appops` + `standby-bucket` + `force-stop`), không bao giờ báo thành công giả.
      */
-    fun applyXmsfBypass(context: Context): Boolean {
+    fun applyXmsfBypass(context: Context, forceLock: Boolean = false): Boolean {
+        val romVariant = RomDiagnostics.currentRomVariant()
+        val sdkInt = android.os.Build.VERSION.SDK_INT
+        val shizukuUid = getShizukuUidSafe()
+
         try {
             val pm = context.packageManager
             val xmsfUid = try {
                 pm.getPackageUid("com.xiaomi.xmsf", 0)
             } catch (e: Exception) {
-                AppLogger.i(TAG, "Máy không có com.xiaomi.xmsf (Global/Custom ROM) -> không cần khóa XMSF")
+                lastXmsfReport = XmsfBypassReport(
+                    tier = XmsfLockTier.NOT_NEEDED_NO_XMSF,
+                    romVariant = romVariant,
+                    sdkInt = sdkInt,
+                    shizukuUid = shizukuUid
+                )
+                AppLogger.i(TAG, "Máy không có com.xiaomi.xmsf (${romVariant.label}) -> không cần khóa XMSF")
                 markOneTimeActivated(context)
                 return true
             }
 
-            var ipcSuccess = false
-            // 1. Hook IPC ShizukuBinderWrapper trực tiếp (Chain 9 + Chain 3 + INetworkPolicyManager + forceStopPackage)
+            val canShowFocus = FocusProtocolHelper.canShowFocus(context)
+            val lostIslands = IslandProbe.stats.value.lost
+            if (!shouldApplyXmsfLock(romVariant, canShowFocus, lostIslands, forceLock)) {
+                lastXmsfReport = XmsfBypassReport(
+                    tier = XmsfLockTier.SKIPPED_GLOBAL_NOT_NEEDED,
+                    romVariant = romVariant,
+                    sdkInt = sdkInt,
+                    shizukuUid = shizukuUid,
+                    xmsfUid = xmsfUid
+                )
+                AppLogger.i(
+                    TAG,
+                    "✓ ROM ${romVariant.label} không chặn Đảo (canShowFocus=$canShowFocus, lost=$lostIslands) " +
+                        "-> giữ nguyên XMSF để bảo toàn dịch vụ Xiaomi."
+                )
+                markOneTimeActivated(context)
+                return true
+            }
+
+            // 1. Hook IPC ShizukuBinderWrapper trực tiếp (chỉ OEM_DENY_CHAIN = 9 + INetworkPolicyManager + forceStopPackage)
+            var ipcFirewallOk = false
+            var ipcNetPolicyOk = false
+            var ipcForceStopOk = false
+            var ipcBackend = "none"
             try {
-                if (ShizukuHook.setPackageNetworkingEnabled(xmsfUid, false)) {
-                    ipcSuccess = true
-                }
+                val hookRes = ShizukuHook.setPackageNetworkingDetailed(xmsfUid, false)
+                ipcFirewallOk = hookRes.firewallChainOk
+                ipcNetPolicyOk = hookRes.netPolicyOk
+                ipcForceStopOk = hookRes.forceStopOk
+                ipcBackend = hookRes.backendUsed
             } catch (e: Throwable) {
                 AppLogger.w(TAG, "ShizukuHook IPC cảnh báo: ${e.message}")
             }
 
-            // 2. Thực thi bộ lệnh Shell lưu bền vững xuống đĩa (/data/system/netpolicy.xml & appops.xml)
-            val (c1, _) = execCommand("cmd connectivity set-chain3-enabled true")
-            val (c2, _) = execCommand("cmd connectivity set-package-networking-enabled false com.xiaomi.xmsf")
-            val (cNet, _) = execCommand("cmd netpolicy add restrict-background-blacklist $xmsfUid")
-            val (cBg1, _) = execCommand("cmd appops set com.xiaomi.xmsf RUN_IN_BACKGROUND ignore")
-            val (cBg2, _) = execCommand("cmd appops set com.xiaomi.xmsf RUN_ANY_IN_BACKGROUND ignore")
+            // 2. Shell chặn mạng toàn phần (Wi-Fi + 4G) chỉ khả dụng từ Android 14 (API 34+) — KHÔNG dùng chain3!
+            val pkgNetOk = if (sdkInt >= 34) {
+                val (c2, out2) = execCommand("cmd connectivity set-package-networking-enabled false com.xiaomi.xmsf")
+                isShellCommandCleanSuccess(c2, out2)
+            } else {
+                false
+            }
+
+            // 3. Ghi chính sách hạn chế nền bền vững xuống /data/system/netpolicy.xml & appops.xml
+            val (cNet, outNet) = execCommand("cmd netpolicy add restrict-background-blacklist $xmsfUid")
+            val (cBg1, outBg1) = execCommand("cmd appops set com.xiaomi.xmsf RUN_IN_BACKGROUND ignore")
+            val (cBg2, outBg2) = execCommand("cmd appops set com.xiaomi.xmsf RUN_ANY_IN_BACKGROUND ignore")
             execCommand("cmd appops set com.xiaomi.xmsf WAKE_LOCK ignore")
             execCommand("am set-standby-bucket com.xiaomi.xmsf restricted")
-            val (cStop, _) = execCommand("am force-stop com.xiaomi.xmsf")
+            val (cStop, outStop) = execCommand("am force-stop com.xiaomi.xmsf")
 
-            val shellSuccess = (c1 == 0 || c2 == 0 || cNet == 0 || cBg1 == 0 || cBg2 == 0)
-            if (ipcSuccess || shellSuccess) {
-                markOneTimeActivated(context)
-                AppLogger.i(
-                    TAG,
-                    "✓ Đã khóa cứng XMSF đa tầng (uid=$xmsfUid, IPC=$ipcSuccess, Chain3=${c1 == 0}, " +
-                        "PkgNet=${c2 == 0}, NetPolicy=${cNet == 0}, AppOps=${cBg1 == 0}, ForceStop=${cStop == 0})"
-                )
-                return true
+            val netPolicyOk = ipcNetPolicyOk || isShellCommandCleanSuccess(cNet, outNet)
+            val appOpsOk = isShellCommandCleanSuccess(cBg1, outBg1) || isShellCommandCleanSuccess(cBg2, outBg2)
+            val forceStopOk = ipcForceStopOk || isShellCommandCleanSuccess(cStop, outStop)
+            val tier = classifyXmsfTier(ipcFirewallOk, pkgNetOk, netPolicyOk, appOpsOk)
+
+            val report = XmsfBypassReport(
+                tier = tier,
+                romVariant = romVariant,
+                sdkInt = sdkInt,
+                shizukuUid = shizukuUid,
+                xmsfUid = xmsfUid,
+                ipcFirewallOk = ipcFirewallOk,
+                ipcBackend = ipcBackend,
+                pkgNetOk = pkgNetOk,
+                netPolicyOk = netPolicyOk,
+                appOpsOk = appOpsOk,
+                forceStopOk = forceStopOk
+            )
+            lastXmsfReport = report
+
+            when (tier) {
+                XmsfLockTier.FULL_LOCKED -> {
+                    markOneTimeActivated(context)
+                    AppLogger.i(TAG, "✓ Đã khóa cứng XMSF đa tầng: ${report.summary()}")
+                    return true
+                }
+                XmsfLockTier.PARTIAL_BG_ONLY -> {
+                    markOneTimeActivated(context)
+                    AppLogger.w(TAG, "⚠ Khóa XMSF mức nền (ROM chặn firewall Wi-Fi): ${report.summary()}")
+                    return true
+                }
+                else -> {
+                    AppLogger.e(TAG, "✗ Không khóa được XMSF trên ROM này: ${report.summary()}")
+                    return false
+                }
             }
         } catch (e: Throwable) {
             AppLogger.e(TAG, "Lỗi khi chạy applyXmsfBypass: ${e.message}", e)
@@ -391,13 +559,16 @@ object ShizukuEngine {
                 } catch (_: Exception) { -1 }
 
                 if (xmsfUid > 0) {
-                    try { ShizukuHook.setPackageNetworkingEnabled(xmsfUid, true) } catch (_: Throwable) {}
-                    execCommand("cmd connectivity set-package-networking-enabled true com.xiaomi.xmsf")
+                    try { ShizukuHook.setPackageNetworkingDetailed(xmsfUid, true) } catch (_: Throwable) {}
+                    if (android.os.Build.VERSION.SDK_INT >= 34) {
+                        execCommand("cmd connectivity set-package-networking-enabled true com.xiaomi.xmsf")
+                    }
                     execCommand("cmd netpolicy remove restrict-background-blacklist $xmsfUid")
                     execCommand("cmd appops set com.xiaomi.xmsf RUN_IN_BACKGROUND allow")
                     execCommand("cmd appops set com.xiaomi.xmsf RUN_ANY_IN_BACKGROUND allow")
                     execCommand("cmd appops set com.xiaomi.xmsf WAKE_LOCK allow")
                     execCommand("am set-standby-bucket com.xiaomi.xmsf active")
+                    lastXmsfReport = null
                 }
             } catch (_: Throwable) {}
 

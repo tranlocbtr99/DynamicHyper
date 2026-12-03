@@ -44,11 +44,26 @@ object ShizukuHook {
 
     private val hookedServiceCache = ConcurrentHashMap<String, Any>()
 
+    data class FirewallHookResult(
+        val firewallChainOk: Boolean,
+        val netPolicyOk: Boolean,
+        val forceStopOk: Boolean,
+        val backendUsed: String
+    )
+
     fun setPackageNetworkingEnabled(uid: Int, enabled: Boolean): Boolean {
+        val res = setPackageNetworkingDetailed(uid, enabled)
+        return res.firewallChainOk || res.netPolicyOk
+    }
+
+    fun setPackageNetworkingDetailed(uid: Int, enabled: Boolean): FirewallHookResult {
         val rule = if (enabled) 0 else 2
         // Chỉ sử dụng OEM_DENY_CHAIN (9) khi khóa; khi mở lại (enabled=true) dọn cả LEGACY_STANDBY_CHAIN (3) cho máy từng dùng bản cũ
         val chains = if (enabled) listOf(OEM_DENY_CHAIN, LEGACY_STANDBY_CHAIN) else listOf(OEM_DENY_CHAIN)
-        var anySuccess = false
+        var firewallChainOk = false
+        var netPolicyOk = false
+        var forceStopOk = false
+        val backends = mutableListOf<String>()
         val failures = mutableListOf<String>()
 
         // 1. Khóa/mở qua IConnectivityManager trên OEM_DENY_CHAIN (9)
@@ -62,7 +77,8 @@ object ShizukuHook {
                     }
                     cm.javaClass.getMethod("setUidFirewallRule", Int::class.javaPrimitiveType, Int::class.javaPrimitiveType, Int::class.javaPrimitiveType)
                         .invoke(cm, chain, uid, rule)
-                    anySuccess = true
+                    firewallChainOk = true
+                    if ("IConnectivityManager" !in backends) backends += "IConnectivityManager"
                     Log.d(TAG, "Firewall chain $chain ${if (enabled) "restored" else "blocked"} for uid=$uid via IConnectivityManager")
                 } catch (_: Throwable) {}
             }
@@ -70,7 +86,7 @@ object ShizukuHook {
             failures += "IConnectivityManager: ${t.message}"
         }
 
-        // 2. Khóa/mở qua INetworkManagementService trên OEM_DENY_CHAIN (9)
+        // 2. Khóa/mở qua INetworkManagementService trên OEM_DENY_CHAIN (9) (ưu tiên trên Android 13 / HyperOS 1)
         try {
             val nm = getHookedNetworkManagementService()
             for (chain in chains) {
@@ -86,7 +102,8 @@ object ShizukuHook {
                         nm.javaClass.getMethod("setFirewallUidRule", Int::class.javaPrimitiveType, Int::class.javaPrimitiveType, Int::class.javaPrimitiveType)
                             .invoke(nm, chain, uid, rule)
                     }
-                    anySuccess = true
+                    firewallChainOk = true
+                    if ("INetworkManagementService" !in backends) backends += "INetworkManagementService"
                     Log.d(TAG, "Firewall chain $chain ${if (enabled) "restored" else "blocked"} for uid=$uid via INetworkManagementService")
                 } catch (_: Throwable) {}
             }
@@ -94,7 +111,7 @@ object ShizukuHook {
             failures += "INetworkManagementService: ${t.message}"
         }
 
-        // 3. Ghi bền vững xuống /data/system/netpolicy.xml qua INetworkPolicyManager
+        // 3. Ghi bền vững xuống /data/system/netpolicy.xml qua INetworkPolicyManager (chặn mạng nền có tính phí)
         try {
             val netPolicy = getHookedService(
                 ServiceBackend(
@@ -105,14 +122,14 @@ object ShizukuHook {
             )
             val policy = if (enabled) POLICY_NONE else POLICY_REJECT_METERED_BACKGROUND
             callMethodResilient(netPolicy, listOf("setUidPolicy"), uid, policy)
-            anySuccess = true
+            netPolicyOk = true
             Log.d(TAG, "Persistent netpolicy setUidPolicy(uid=$uid, policy=$policy) succeeded")
         } catch (t: Throwable) {
             failures += "INetworkPolicyManager: ${t.message}"
         }
 
-        // 4. Fallback resilient method discovery nếu chưa thành công
-        if (!anySuccess) {
+        // 4. Fallback resilient method discovery nếu firewallChainOk chưa thành công
+        if (!firewallChainOk) {
             for (backend in serviceBackends) {
                 try {
                     val service = getHookedService(backend)
@@ -126,7 +143,8 @@ object ShizukuHook {
                         uid,
                         rule
                     )
-                    anySuccess = true
+                    firewallChainOk = true
+                    if (backend.label !in backends) backends += backend.label
                     break
                 } catch (t: Throwable) {
                     failures += "${backend.label}: ${t.message}"
@@ -136,13 +154,18 @@ object ShizukuHook {
 
         // 5. Nếu đang khóa (enabled = false), buộc dừng ngay tiến trình com.xiaomi.xmsf qua IActivityManager
         if (!enabled) {
-            forceStopPackageViaBinder("com.xiaomi.xmsf")
+            forceStopOk = forceStopPackageViaBinder("com.xiaomi.xmsf")
         }
 
-        if (!anySuccess) {
+        if (!firewallChainOk && !netPolicyOk) {
             Log.e(TAG, "No compatible firewall backend found for uid=$uid. ${failures.joinToString(" || ")}")
         }
-        return anySuccess
+        return FirewallHookResult(
+            firewallChainOk = firewallChainOk,
+            netPolicyOk = netPolicyOk,
+            forceStopOk = forceStopOk,
+            backendUsed = backends.joinToString("+").ifBlank { "none" }
+        )
     }
 
     /**

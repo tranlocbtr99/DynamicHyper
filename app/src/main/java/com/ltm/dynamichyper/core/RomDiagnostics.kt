@@ -32,11 +32,61 @@ object RomDiagnostics {
         }
     }
 
-    fun isChinaRom(): Boolean {
-        if (prop("ro.miui.region").equals("CN", ignoreCase = true)) return true
-        return Build.DISPLAY.contains("CNXM", ignoreCase = true) ||
-            Build.FINGERPRINT.contains("CNXM", ignoreCase = true)
+    enum class RomVariant(val label: String) {
+        CHINA("China ROM (CN)"),
+        GLOBAL("Global ROM (MI)"),
+        EEA("EEA / Châu Âu (EU)"),
+        INDIA("India ROM (IN)"),
+        INDONESIA("Indonesia ROM (ID)"),
+        TAIWAN("Taiwan ROM (TW)"),
+        RUSSIA("Russia ROM (RU)"),
+        XIAOMI_EU("Xiaomi.eu"),
+        CUSTOM_OTHER("Custom / Khác")
     }
+
+    /**
+     * Phân loại chính xác biến thể ROM từ các thuộc tính hệ thống (thuần túy, hỗ trợ unit-test đa ROM).
+     */
+    fun detectRomVariant(
+        region: String,
+        modDevice: String,
+        incremental: String,
+        display: String,
+        fingerprint: String,
+        buildHost: String
+    ): RomVariant {
+        val combined = "$incremental $display $fingerprint $buildHost".uppercase()
+        val mod = modDevice.lowercase()
+        val reg = region.trim().uppercase()
+
+        if (combined.contains("XIAOMI.EU") || buildHost.contains("xiaomi.eu", ignoreCase = true) ||
+            buildHost.contains("ingbrzy", ignoreCase = true)
+        ) {
+            return RomVariant.XIAOMI_EU
+        }
+        return when {
+            combined.contains("EUXM") || mod.contains("_eea_") -> RomVariant.EEA
+            combined.contains("INXM") || mod.contains("_in_") -> RomVariant.INDIA
+            combined.contains("IDXM") || mod.contains("_id_") -> RomVariant.INDONESIA
+            combined.contains("TWXM") || mod.contains("_tw_") -> RomVariant.TAIWAN
+            combined.contains("RUXM") || mod.contains("_ru_") -> RomVariant.RUSSIA
+            combined.contains("MIXM") || mod.endsWith("_global") -> RomVariant.GLOBAL
+            combined.contains("CNXM") || reg == "CN" -> RomVariant.CHINA
+            reg in setOf("VN", "US", "GB", "SG", "TH", "MY", "PH") -> RomVariant.GLOBAL
+            else -> RomVariant.CUSTOM_OTHER
+        }
+    }
+
+    fun currentRomVariant(): RomVariant = detectRomVariant(
+        region = prop("ro.miui.region"),
+        modDevice = prop("ro.product.mod_device"),
+        incremental = prop("ro.build.version.incremental"),
+        display = Build.DISPLAY.orEmpty(),
+        fingerprint = Build.FINGERPRINT.orEmpty(),
+        buildHost = Build.HOST.orEmpty()
+    )
+
+    fun isChinaRom(): Boolean = currentRomVariant() == RomVariant.CHINA
 
     fun isXmsfInstalled(context: Context): Boolean = isInstalled(context, XMSF_PACKAGE)
 
@@ -64,12 +114,15 @@ object RomDiagnostics {
 
     fun snapshot(context: Context): String {
         val sb = StringBuilder()
-        val cn = isChinaRom()
+        val variant = currentRomVariant()
+        val cn = variant == RomVariant.CHINA
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
         sb.append("--- ROM ---\n")
-        sb.append("Loại ROM (suy ra từ region/CNXM): ${if (cn) "China ROM" else "Global/khác"}\n")
+        sb.append("Biến thể ROM: ${variant.label} (Android SDK ${Build.VERSION.SDK_INT})\n")
         sb.append("ro.miui.region: ${prop("ro.miui.region").ifBlank { "(trống)" }}\n")
+        sb.append("ro.product.mod_device: ${prop("ro.product.mod_device").ifBlank { "(trống)" }}\n")
+        sb.append("ro.build.version.incremental: ${prop("ro.build.version.incremental").ifBlank { "(trống)" }}\n")
         sb.append("ro.mi.os.version.name: ${prop("ro.mi.os.version.name").ifBlank { "(trống)" }}\n")
         sb.append("ro.miui.ui.version.name: ${prop("ro.miui.ui.version.name").ifBlank { "(trống)" }}\n")
         sb.append("Tên thương mại: ${prop("ro.product.marketname").ifBlank { Build.MODEL }}\n")
@@ -81,12 +134,21 @@ object RomDiagnostics {
         sb.append("--- XMSF / Shizuku ---\n")
         sb.append("XMSF cài: ${isXmsfInstalled(context)}")
         sb.append(" • bật: ${safe { context.packageManager.getApplicationInfo(XMSF_PACKAGE, 0).enabled }}\n")
+        val shizukuUid = ShizukuEngine.getShizukuUidSafe()
+        val shizukuPriv = when (shizukuUid) {
+            0 -> "Root (uid=0)"
+            2000 -> "ADB Shell (uid=2000)"
+            else -> "không chạy"
+        }
         sb.append("Ứng dụng Shizuku cài: ${isInstalled(context, SHIZUKU_PACKAGE)}")
         sb.append(" • đang chạy: ${ShizukuEngine.isShizukuAvailable()}")
-        sb.append(" • đã cấp quyền: ${ShizukuEngine.hasShizukuPermission()}\n")
+        sb.append(" • đã cấp quyền: ${ShizukuEngine.hasShizukuPermission()} ($shizukuPriv)\n")
         sb.append("Đã kích hoạt 1-chạm (chế độ độc lập): ${ShizukuEngine.isOneTimeOptimizationActive(context)}")
         sb.append(" • cùng chu kỳ boot: ${ShizukuEngine.isIsolatedInCurrentBoot(context)}")
         sb.append(" • bootCount hiện tại: ${ShizukuEngine.getCurrentBootCount(context)}\n")
+        ShizukuEngine.lastXmsfReport?.let { rep ->
+            sb.append("Báo cáo khóa XMSF gần nhất: ${rep.summary()}\n")
+        }
         sb.append("Đường gửi dự kiến: ${predictedPath(context)}\n")
 
         sb.append("--- Thông báo ---\n")
