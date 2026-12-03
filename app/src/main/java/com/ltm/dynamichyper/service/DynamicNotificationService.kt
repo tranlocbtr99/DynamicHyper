@@ -159,9 +159,28 @@ class DynamicNotificationService : NotificationListenerService() {
         Log.i(TAG, "NotificationListener Connected successfully")
         ListenerWatchdog.isListenerConnected = true
         ListenerWatchdog.start(this, serviceScope)
+        // Dọn sạch các thẻ thông báo mồ côi (id >= 20000) còn sót từ phiên trước khi app bị kill/cập nhật
+        cleanupOrphanOwnNotifications()
         idleIslandManager.isShowing = false
         IdleIslandManager.resetCache()
         idleIslandManager.reassert(force = true)
+    }
+
+    private fun cleanupOrphanOwnNotifications() {
+        try {
+            expandingNotificationKeys.clear()
+            val trackedIds = activeDynamicIslands.values.toSet()
+            val ownNotifs = activeNotifications?.filter { it.packageName == packageName && it.id >= 20000 } ?: emptyList()
+            val nm = NotificationManagerCompat.from(this)
+            for (n in ownNotifs) {
+                if (n.id !in trackedIds) {
+                    IslandProbe.cancelTrack(n.id)
+                    ShizukuEngine.clearPostedActiveId(n.id)
+                    try { nm.cancel(n.id) } catch (_: Throwable) {}
+                }
+            }
+            idleIslandManager.onEventCountChanged(0)
+        } catch (_: Throwable) {}
     }
 
     override fun onListenerDisconnected() {
@@ -607,23 +626,30 @@ class DynamicNotificationService : NotificationListenerService() {
         val hasAdvancedPro = com.ltm.dynamichyper.billing.LicenseManager.hasAccess(
             com.ltm.dynamichyper.billing.ProFeature.ADVANCED_ISLANDS
         )
-        val notification = NotificationPayloadBuilder.buildAppFocusNotification(
-            context = this,
-            sbn = sbn,
-            title = title.ifBlank { sbn.packageName.substringAfterLast('.') },
-            text = text,
-            isMedia = isMedia,
-            isAlarm = isAlarm,
-            progressPercent = progressPercent,
-            isNewMessage = isNewMessage,
-            isPaletteEnabled = hasAdvancedPro && prefs.isPaletteColorEnabled.first(),
-            isGradientGlow = hasAdvancedPro && prefs.isNotificationGradientGlow.first(),
-            dynamicIslandId = dynamicIslandId,
-            showInNotificationShade = showInNotificationShade,
-            suppressFloat = suppressFloat,
-            inboxLines = inboxLines,
-            isLiquidStyle = hasAdvancedPro && prefs.isLiquidNotificationStyle.first()
-        )
+        val isPaletteEnabled = hasAdvancedPro && prefs.isPaletteColorEnabled.first()
+        val isGradientGlow = hasAdvancedPro && prefs.isNotificationGradientGlow.first()
+        val isLiquidStyle = hasAdvancedPro && prefs.isLiquidNotificationStyle.first()
+        val displayTitle = title.ifBlank { sbn.packageName.substringAfterLast('.') }
+        // Dựng Notification + xử lý Bitmap/Palette trên Dispatchers.Default để giữ Main Thread mượt 120fps
+        val notification = withContext(Dispatchers.Default) {
+            NotificationPayloadBuilder.buildAppFocusNotification(
+                context = this@DynamicNotificationService,
+                sbn = sbn,
+                title = displayTitle,
+                text = text,
+                isMedia = isMedia,
+                isAlarm = isAlarm,
+                progressPercent = progressPercent,
+                isNewMessage = isNewMessage,
+                isPaletteEnabled = isPaletteEnabled,
+                isGradientGlow = isGradientGlow,
+                dynamicIslandId = dynamicIslandId,
+                showInNotificationShade = showInNotificationShade,
+                suppressFloat = suppressFloat,
+                inboxLines = inboxLines,
+                isLiquidStyle = isLiquidStyle
+            )
+        }
 
         FocusProtocolHelper.postNotificationSafely(this, dynamicIslandId, notification, scope = serviceScope)
         val otpForBus = if (!isMedia && !isAlarm) com.ltm.dynamichyper.core.SmartActionsExtractor.findOtpCode("$title $text") else null
@@ -662,23 +688,26 @@ class DynamicNotificationService : NotificationListenerService() {
         // giúp Đảo Chờ 24/7 luôn sống lại đúng hẹn, đồng thời GIỮ mapping activeDynamicIslands để nếu app gốc xóa
         // thông báo (ví dụ đọc trên máy tính) thì thẻ Focus vẫn được dọn sạch, không mồ côi.
         val isPersistent = prefs.isPersistentNotificationIsland.first()
-        if (!isMedia && !isAlarm && progressPercent == null) {
+        if (!isMedia && !isAlarm) {
             val dismissJob = serviceScope.launch {
                 delay(5500L)
                 expandingNotificationKeys.remove(sbn.key)
                 activeDismissJobs.remove(sbn.key)
-                if (!isPersistent) {
+                // Với thông báo tiến trình tải: chỉ nhả blocker sau 5.5s (không kẹt Đảo Chờ), vẫn giữ thẻ tiến trình đến khi tải xong
+                if (progressPercent == null && !isPersistent) {
                     if (willCancelOriginal) {
                         // Thẻ gốc đã ẩn -> chuyển thẻ thành Notification thuần (KHÔNG gắn miui.focus.param)
                         // để vẫn giữ nguyên tin nhắn trong Trung tâm thông báo, đồng thời giải phóng 100% slot Đảo cho Đảo Chờ 24/7!
-                        val shadeOnly = NotificationPayloadBuilder.buildShadeOnlyNotification(
-                            context = this@DynamicNotificationService,
-                            sbn = sbn,
-                            title = title.ifBlank { sbn.packageName.substringAfterLast('.') },
-                            text = text,
-                            dynamicIslandId = dynamicIslandId,
-                            inboxLines = inboxLines
-                        )
+                        val shadeOnly = withContext(Dispatchers.Default) {
+                            NotificationPayloadBuilder.buildShadeOnlyNotification(
+                                context = this@DynamicNotificationService,
+                                sbn = sbn,
+                                title = displayTitle,
+                                text = text,
+                                dynamicIslandId = dynamicIslandId,
+                                inboxLines = inboxLines
+                            )
+                        }
                         try {
                             IslandProbe.cancelTrack(dynamicIslandId)
                             NotificationManagerCompat.from(this@DynamicNotificationService).notify(dynamicIslandId, shadeOnly)
@@ -688,9 +717,6 @@ class DynamicNotificationService : NotificationListenerService() {
                         intentionallyRemovedKeys.remove(sbn.key)
                         val stillReferenced = activeDynamicIslands.values.any { it == dynamicIslandId }
                         if (!stillReferenced) {
-                            // QUAN TRỌNG: KHÔNG xóa messageHistoryByIslandId tại đây!
-                            // Với Messenger (có Bubble nên willCancelOriginal=false) và các app không ẩn thẻ gốc,
-                            // giữ lại lịch sử 5 tin nhắn để tin kế tiếp hiển thị trọn vẹn chuỗi 5 tin.
                             IslandProbe.cancelTrack(dynamicIslandId)
                             ShizukuEngine.clearPostedActiveId(dynamicIslandId)
                             try {

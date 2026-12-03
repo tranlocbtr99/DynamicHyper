@@ -133,6 +133,11 @@
             android:name=".feature.islands.LiquidExpandBroadcastReceiver"
             android:exported="false" />
 
+        <!-- Proxy nội bộ cho nút "Đã đọc" trên thẻ Đảo Động -->
+        <receiver
+            android:name=".service.MarkReadProxyReceiver"
+            android:exported="false" />
+
         <!-- Quick Settings Tile ("Đảo Chờ") trên Thanh công cụ / Trung tâm điều khiển -->
         <service
             android:name=".service.IdleIslandTileService"

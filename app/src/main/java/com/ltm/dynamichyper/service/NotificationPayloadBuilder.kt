@@ -124,10 +124,11 @@ object NotificationPayloadBuilder {
         }
 
         val isLocked = FocusProtocolHelper.isKeyguardLocked(context)
+        val islandTtlMs = if (isMedia || isAlarm || progressPercent != null) 86_400_000 else 300_000
         val paramIsland = JSONObject().apply {
             put("islandProperty", if (isLocked) 0 else 1)
             put("islandPriority", if (isAlarm) 5 else 3)
-            put("islandTimeout", 86400000)
+            put("islandTimeout", islandTtlMs)
             put("islandOrder", false)
             put("dismissIsland", false)
             put("maxSize", false)
@@ -173,7 +174,7 @@ object NotificationPayloadBuilder {
             put("business", "bridge_${sbn.packageName}")
             put("updatable", true)
             put("ticker", if (cleanText.isNotBlank()) "$title: $cleanText" else title)
-            put("timeout", 86400000)
+            put("timeout", islandTtlMs)
             put("enableFloat", shouldFloatOnArrival)
             put("isShowNotification", showInNotificationShade)
             put("islandFirstFloat", shouldFloatOnArrival)
@@ -467,10 +468,27 @@ object NotificationPayloadBuilder {
                     })
                 } else if (act.actionIntent != null) {
                     val actionKey = "miui.focus.action_$index"
+                    val effectiveActionPi = if (!isMedia && !isAlarm && shortTitle == "Đã đọc") {
+                        val proxyIntent = Intent(context, MarkReadProxyReceiver::class.java).apply {
+                            action = MarkReadProxyReceiver.ACTION_MARK_READ_PROXY
+                            putExtra(MarkReadProxyReceiver.EXTRA_ORIGINAL_ACTION_PI, act.actionIntent)
+                            putExtra(IslandTapActivity.EXTRA_SBN_KEY, sbn.key)
+                            putExtra(IslandTapActivity.EXTRA_ISLAND_ID, dynamicIslandId)
+                            putExtra(IslandTapActivity.EXTRA_TARGET_PKG, sbn.packageName)
+                        }
+                        PendingIntent.getBroadcast(
+                            context,
+                            (dynamicIslandId xor 0x6D6D) + index,
+                            proxyIntent,
+                            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                        )
+                    } else {
+                        act.actionIntent
+                    }
                     val nativeAction = Notification.Action.Builder(
                         act.getIcon() ?: Icon.createWithResource(context, R.drawable.ic_stat_dynamic_hyper),
                         shortTitle,
-                        act.actionIntent
+                        effectiveActionPi
                     ).build()
                     actionsMap[actionKey] = nativeAction
                     val colorHex = when {
