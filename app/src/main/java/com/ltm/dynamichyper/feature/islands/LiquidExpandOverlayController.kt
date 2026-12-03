@@ -78,8 +78,11 @@ object LiquidExpandOverlayController {
 
     fun show(context: Context, forcedStyle: String? = null) {
         val appCtx = context.applicationContext
-        val isProStyle = IdleIslandManager.isProAnimatedStyle(forcedStyle)
-        if (isProStyle && !LicenseManager.hasAccess(ProFeature.ANIMATED_IDLE_STYLES)) {
+        val hasAnimatedPro = LicenseManager.hasAccess(ProFeature.ANIMATED_IDLE_STYLES)
+        val curKind = LiquidIslandStateBus.currentSnapshot()?.kind
+        val isIdleOrProTelemetry = IdleIslandManager.isProAnimatedStyle(forcedStyle) ||
+            (forcedStyle == null && (curKind == null || curKind.priority <= 20))
+        if (isIdleOrProTelemetry && !hasAnimatedPro) {
             openMainApp(appCtx)
             return
         }
@@ -282,11 +285,12 @@ private fun FloatingLiquidExpandCard(
     val scope = rememberCoroutineScope()
 
     val proScenes = IdleIslandManager.PRO_ANIMATED_STYLES
-    val isSwipeableTelemetry = IdleIslandManager.isProAnimatedStyle(forcedStyle) ||
+    val hasAnimatedPro = LicenseManager.hasAccess(ProFeature.ANIMATED_IDLE_STYLES)
+    val isSwipeableTelemetry = hasAnimatedPro && (IdleIslandManager.isProAnimatedStyle(forcedStyle) ||
         (forcedStyle == null && (busSnapshot == null ||
             busSnapshot?.kind == LiquidIslandStateBus.IslandKind.IDLE_WEATHER ||
             busSnapshot?.kind == LiquidIslandStateBus.IslandKind.IDLE_BATTERY ||
-            busSnapshot?.kind == LiquidIslandStateBus.IslandKind.IDLE_RAM))
+            busSnapshot?.kind == LiquidIslandStateBus.IslandKind.IDLE_RAM)))
 
     var activeSceneIndex by remember(forcedStyle) {
         val idx = when (forcedStyle) {

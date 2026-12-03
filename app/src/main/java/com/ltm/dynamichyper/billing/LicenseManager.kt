@@ -116,7 +116,8 @@ object LicenseManager {
                     planType = res.planType,
                     licenseKey = res.payload.licenseKey,
                     expiresAt = res.payload.expiresAt,
-                    isVerified = true
+                    isVerified = true,
+                    lastTrustedTimeMs = maxOf(System.currentTimeMillis(), lastTrusted, res.payload.issuedAt)
                 )
                 is LicenseCryptoVerifier.VerifyResult.Invalid -> LicenseState()
             }

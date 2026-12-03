@@ -72,15 +72,28 @@ internal fun IslandsTabScreen(
     val isPaletteColor by prefs.isPaletteColorEnabled.collectAsState(initial = true)
     val isPersistentMode by prefs.isPersistentMode.collectAsState(initial = true)
     val isNavMiniMap by prefs.isNavMiniMapEnabled.collectAsState(initial = true)
+    val licenseState by com.ltm.dynamichyper.billing.LicenseManager.state.collectAsState()
+    val hasPro = licenseState.isProActive
+    val effectiveCallEnabled = hasPro && isCallEnabled
+    val effectiveScreenRecording = hasPro && isScreenRecording
+
     val context = androidx.compose.ui.platform.LocalContext.current
     val locationPermLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
     ) { _ -> }
     var showPaywall by remember { mutableStateOf(false) }
+    var paywallFeature by remember { mutableStateOf(com.ltm.dynamichyper.billing.ProFeature.ADVANCED_ISLANDS) }
+
+    fun requirePro(feature: com.ltm.dynamichyper.billing.ProFeature): Boolean {
+        if (com.ltm.dynamichyper.billing.LicenseManager.hasAccess(feature)) return true
+        paywallFeature = feature
+        showPaywall = true
+        return false
+    }
 
     if (showPaywall) {
         com.ltm.dynamichyper.ui.screens.PaywallDialog(
-            highlightedFeature = com.ltm.dynamichyper.billing.ProFeature.ADVANCED_ISLANDS,
+            highlightedFeature = paywallFeature,
             onDismiss = { showPaywall = false }
         )
     }
@@ -106,19 +119,13 @@ internal fun IslandsTabScreen(
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 LiquidBentoTile(
                     title = "Cuộc Gọi",
-                    subtitle = if (isCallEnabled) "Bật · PRO" else "Tắt · PRO",
+                    subtitle = if (effectiveCallEnabled) "Bật · PRO" else "Tắt · PRO",
                     icon = Icons.Default.Call,
-                    active = isCallEnabled,
+                    active = effectiveCallEnabled,
                     accentColor = AppleGreen,
                     modifier = Modifier.weight(1f),
                     onClick = {
-                        if (!isCallEnabled && !com.ltm.dynamichyper.billing.LicenseManager.hasAccess(
-                                com.ltm.dynamichyper.billing.ProFeature.ADVANCED_ISLANDS
-                            )
-                        ) {
-                            showPaywall = true
-                            return@LiquidBentoTile
-                        }
+                        if (!requirePro(com.ltm.dynamichyper.billing.ProFeature.ADVANCED_ISLANDS)) return@LiquidBentoTile
                         scope.launch { prefs.setCallIslandEnabled(!isCallEnabled) }
                     }
                 )
@@ -144,19 +151,13 @@ internal fun IslandsTabScreen(
                 )
                 LiquidBentoTile(
                     title = "Quay Màn Hình",
-                    subtitle = if (isScreenRecording) "Bật · PRO" else "Tắt · PRO",
+                    subtitle = if (effectiveScreenRecording) "Bật · PRO" else "Tắt · PRO",
                     icon = Icons.Default.FiberManualRecord,
-                    active = isScreenRecording,
+                    active = effectiveScreenRecording,
                     accentColor = CoralRed,
                     modifier = Modifier.weight(1f),
                     onClick = {
-                        if (!isScreenRecording && !com.ltm.dynamichyper.billing.LicenseManager.hasAccess(
-                                com.ltm.dynamichyper.billing.ProFeature.ADVANCED_ISLANDS
-                            )
-                        ) {
-                            showPaywall = true
-                            return@LiquidBentoTile
-                        }
+                        if (!requirePro(com.ltm.dynamichyper.billing.ProFeature.ADVANCED_ISLANDS)) return@LiquidBentoTile
                         scope.launch { prefs.setScreenRecordingIslandEnabled(!isScreenRecording) }
                     }
                 )
@@ -165,17 +166,18 @@ internal fun IslandsTabScreen(
 
         // Tùy chọn phụ khi bật Cuộc gọi hoặc Sạc pin
         AnimatedVisibility(
-            visible = isCallEnabled || isChargingEnabled,
+            visible = effectiveCallEnabled || isChargingEnabled,
             enter = LiquidSprings.expandEnter,
             exit = LiquidSprings.expandExit
         ) {
             LiquidSurface(hazeState = hazeState) {
-                if (isCallEnabled) {
+                if (effectiveCallEnabled) {
                     LiquidSettingRow(
-                        title = "Chặn cuộc gọi bung chiếm màn hình",
+                        title = "Chặn cuộc gọi bung chiếm màn hình (PRO)",
                         subtitle = "Đưa cuộc gọi lên đảo, không cướp toàn màn hình đang dùng (Shizuku)",
-                        checked = isBlockFullscreenCall,
+                        checked = hasPro && isBlockFullscreenCall,
                         onCheckedChange = { checked ->
+                            if (!requirePro(com.ltm.dynamichyper.billing.ProFeature.ADVANCED_ISLANDS)) return@LiquidSettingRow
                             scope.launch {
                                 prefs.setBlockFullscreenCall(checked)
                                 withContext(Dispatchers.IO) { ShizukuEngine.blockAllFullScreenCalls(checked) }
@@ -183,7 +185,7 @@ internal fun IslandsTabScreen(
                         }
                     )
                 }
-                if (isCallEnabled && isChargingEnabled) {
+                if (effectiveCallEnabled && isChargingEnabled) {
                     HorizontalDivider(color = GlassBorderSubtle, modifier = Modifier.padding(vertical = 4.dp))
                 }
                 if (isChargingEnabled) {
@@ -208,17 +210,23 @@ internal fun IslandsTabScreen(
         LiquidSectionLabel(title = "Thông Báo")
         LiquidSurface(hazeState = hazeState) {
             LiquidSettingRow(
-                title = "Phong cách Chất Lỏng (Liquid Style)",
+                title = "Phong cách Chất Lỏng (PRO)",
                 subtitle = "Vòng kính lỏng phản quang giọt nước xanh biển quanh avatar khi bung thông báo",
-                checked = isLiquidNotifStyle,
-                onCheckedChange = { scope.launch { prefs.setLiquidNotificationStyle(it) } }
+                checked = hasPro && isLiquidNotifStyle,
+                onCheckedChange = {
+                    if (!requirePro(com.ltm.dynamichyper.billing.ProFeature.ADVANCED_ISLANDS)) return@LiquidSettingRow
+                    scope.launch { prefs.setLiquidNotificationStyle(it) }
+                }
             )
             HorizontalDivider(color = GlassBorderSubtle, modifier = Modifier.padding(vertical = 4.dp))
             LiquidSettingRow(
-                title = "Viền phát sáng theo màu app",
+                title = "Viền phát sáng theo màu app (PRO)",
                 subtitle = "Tạo viền glow nổi bật quanh biểu tượng ứng dụng",
-                checked = isGradientGlow,
-                onCheckedChange = { scope.launch { prefs.setNotificationGradientGlow(it) } }
+                checked = hasPro && isGradientGlow,
+                onCheckedChange = {
+                    if (!requirePro(com.ltm.dynamichyper.billing.ProFeature.ADVANCED_ISLANDS)) return@LiquidSettingRow
+                    scope.launch { prefs.setNotificationGradientGlow(it) }
+                }
             )
             HorizontalDivider(color = GlassBorderSubtle, modifier = Modifier.padding(vertical = 4.dp))
             LiquidSettingRow(
@@ -254,10 +262,13 @@ internal fun IslandsTabScreen(
         LiquidSectionLabel(title = "Trạng Thái & Nền")
         LiquidSurface(hazeState = hazeState) {
             LiquidSettingRow(
-                title = "Đảo Trạng Thái VPN",
+                title = "Đảo Trạng Thái VPN (PRO)",
                 subtitle = "Hiển thị ổ khóa bảo mật khi bật VPN / 1.1.1.1",
-                checked = isVpnEnabled,
-                onCheckedChange = { scope.launch { prefs.setVpnIslandEnabled(it) } }
+                checked = hasPro && isVpnEnabled,
+                onCheckedChange = {
+                    if (!requirePro(com.ltm.dynamichyper.billing.ProFeature.ADVANCED_ISLANDS)) return@LiquidSettingRow
+                    scope.launch { prefs.setVpnIslandEnabled(it) }
+                }
             )
             HorizontalDivider(color = GlassBorderSubtle, modifier = Modifier.padding(vertical = 4.dp))
             LiquidSettingRow(
@@ -268,31 +279,31 @@ internal fun IslandsTabScreen(
             )
             HorizontalDivider(color = GlassBorderSubtle, modifier = Modifier.padding(vertical = 4.dp))
             LiquidSettingRow(
-                title = "Đảo Tai Nghe Bluetooth & % Pin",
+                title = "Đảo Tai Nghe Bluetooth & % Pin (PRO)",
                 subtitle = "Hiển thị tên tai nghe và phần trăm pin khi kết nối",
-                checked = isBluetoothEnabled,
-                onCheckedChange = { scope.launch { prefs.setBluetoothIslandEnabled(it) } }
+                checked = hasPro && isBluetoothEnabled,
+                onCheckedChange = {
+                    if (!requirePro(com.ltm.dynamichyper.billing.ProFeature.ADVANCED_ISLANDS)) return@LiquidSettingRow
+                    scope.launch { prefs.setBluetoothIslandEnabled(it) }
+                }
             )
             HorizontalDivider(color = GlassBorderSubtle, modifier = Modifier.padding(vertical = 4.dp))
             LiquidSettingRow(
-                title = "Màu đảo theo bìa nhạc (Palette)",
+                title = "Màu đảo theo bìa nhạc · Palette (PRO)",
                 subtitle = "Tự đồng bộ sắc độ sóng âm theo ảnh bìa bài hát",
-                checked = isPaletteColor,
-                onCheckedChange = { scope.launch { prefs.setPaletteColorEnabled(it) } }
+                checked = hasPro && isPaletteColor,
+                onCheckedChange = {
+                    if (!requirePro(com.ltm.dynamichyper.billing.ProFeature.ADVANCED_ISLANDS)) return@LiquidSettingRow
+                    scope.launch { prefs.setPaletteColorEnabled(it) }
+                }
             )
             HorizontalDivider(color = GlassBorderSubtle, modifier = Modifier.padding(vertical = 4.dp))
             LiquidSettingRow(
                 title = "Bản đồ mini trên Đảo Chỉ đường (PRO)",
                 subtitle = "Hiện bản đồ đường phố tối thực tế xoay theo hướng xe khi chạm bung Đảo Google Maps (chỉ bật GPS lúc mở thẻ, không tốn pin nền)",
-                checked = isNavMiniMap,
+                checked = hasPro && isNavMiniMap,
                 onCheckedChange = { enabled ->
-                    if (enabled && !com.ltm.dynamichyper.billing.LicenseManager.hasAccess(
-                            com.ltm.dynamichyper.billing.ProFeature.ANIMATED_IDLE_STYLES
-                        )
-                    ) {
-                        showPaywall = true
-                        return@LiquidSettingRow
-                    }
+                    if (!requirePro(com.ltm.dynamichyper.billing.ProFeature.ANIMATED_IDLE_STYLES)) return@LiquidSettingRow
                     scope.launch { prefs.setNavMiniMapEnabled(enabled) }
                     if (enabled && !com.ltm.dynamichyper.feature.islands.NavMiniMapTileProvider.hasLocationPermission(context)) {
                         locationPermLauncher.launch(

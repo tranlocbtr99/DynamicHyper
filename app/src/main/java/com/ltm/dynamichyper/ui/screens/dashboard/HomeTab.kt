@@ -524,10 +524,11 @@ internal fun HomeTabScreen(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         IDLE_STYLE_ROW_1.forEach { opt ->
+                            val isProOpt = IdleIslandManager.isProAnimatedStyle(opt.key)
                             LiquidActionPill(
                                 text = opt.label,
-                                active = idleStyle == opt.key,
-                                accentColor = if (IdleIslandManager.isProAnimatedStyle(opt.key)) OceanGlowCyan else OceanGlowPrimary,
+                                active = (!isProOpt || licenseState.isProActive) && idleStyle == opt.key,
+                                accentColor = if (isProOpt) OceanGlowCyan else OceanGlowPrimary,
                                 modifier = Modifier.weight(1f),
                                 onClick = { onSelectStyle(opt) }
                             )
@@ -541,7 +542,7 @@ internal fun HomeTabScreen(
                         IDLE_STYLE_ROW_2.forEach { opt ->
                             LiquidActionPill(
                                 text = opt.label,
-                                active = idleStyle == opt.key,
+                                active = licenseState.isProActive && idleStyle == opt.key,
                                 accentColor = OceanGlowCyan,
                                 modifier = Modifier.weight(1f),
                                 onClick = { onSelectStyle(opt) }
@@ -622,8 +623,16 @@ internal fun HomeTabScreen(
                     LiquidSettingRow(
                         title = "Thẻ bung Liquid Glass 3.0 (120fps · PRO)",
                         subtitle = "Chạm Đảo Chờ để bung thẻ kính lỏng AGSL & vuốt ngang xem nhanh 6 thông số",
-                        checked = isAnimatedIdleExpand,
+                        checked = licenseState.isProActive && isAnimatedIdleExpand,
                         onCheckedChange = { enabled ->
+                            if (!com.ltm.dynamichyper.billing.LicenseManager.hasAccess(
+                                    com.ltm.dynamichyper.billing.ProFeature.ANIMATED_IDLE_STYLES
+                                )
+                            ) {
+                                paywallFeature = com.ltm.dynamichyper.billing.ProFeature.ANIMATED_IDLE_STYLES
+                                showPaywall = true
+                                return@LiquidSettingRow
+                            }
                             scope.launch {
                                 prefs.setAnimatedIdleExpandEnabled(enabled)
                                 IdleIslandManager.showIdleIsland(context, idleWidth, idleStyle, force = true)

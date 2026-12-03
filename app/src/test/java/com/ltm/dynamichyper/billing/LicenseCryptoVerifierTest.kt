@@ -69,4 +69,26 @@ class LicenseCryptoVerifierTest {
             BillingApiClient.normalizeLicenseKey("  dh–62mv — mj5q_s2s9\u200B \n")
         )
     }
+
+    @Test
+    fun licenseState_blocksRuntimeClockRollbackAndEnforcesFreeVsProNotifFix() {
+        val t0 = 1_750_000_000_000L
+        val exp = t0 + 3 * 24 * 60 * 60 * 1000L
+        val state = LicenseState(
+            planType = PlanType.TRIAL,
+            expiresAt = exp,
+            isVerified = true,
+            lastTrustedTimeMs = t0
+        )
+        assertTrue(state.isProActiveAt(t0 + 60_000L))
+        // Tua ngược đồng hồ 1 tiếng -> phải bị chặn ngay lúc runtime
+        assertFalse(state.isProActiveAt(t0 - 3_600_000L))
+        // Quá hạn -> phải hết PRO
+        assertFalse(state.isProActiveAt(exp + 1_000L))
+
+        LicenseManager.setStateForTest(LicenseState())
+        assertTrue(LicenseManager.canFixNotificationFor("com.facebook.orca"))
+        assertTrue(LicenseManager.canFixNotificationFor("com.zing.zalo"))
+        assertFalse(LicenseManager.canFixNotificationFor("org.telegram.messenger"))
+    }
 }

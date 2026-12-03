@@ -35,6 +35,18 @@ interface PlanConfig {
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+const DEVICE_HASH_RE = /^[0-9a-f]{64}$/i;
+
+function isValidDeviceHash(hash: string): boolean {
+  return DEVICE_HASH_RE.test(hash);
+}
+
+function normalizeLicenseKey(raw: string): string {
+  return (raw || "")
+    .replace(/[\u200B-\u200D\uFEFF\s]+/g, "")
+    .replace(/[–—_]/g, "-")
+    .toUpperCase();
+}
 
 function getPlans(env: Env): PlanConfig[] {
   return [
@@ -168,8 +180,8 @@ export default {
         const body = (await request.json().catch(() => ({}))) as {
           deviceHash?: string;
         };
-        const deviceHash = (body.deviceHash || "").trim();
-        if (deviceHash.length < 16) {
+        const deviceHash = (body.deviceHash || "").trim().toLowerCase();
+        if (!isValidDeviceHash(deviceHash)) {
           return json({ error: "deviceHash không hợp lệ" }, 400);
         }
 
@@ -231,9 +243,9 @@ export default {
           deviceHash?: string;
           planType?: string;
         };
-        const deviceHash = (body.deviceHash || "").trim();
+        const deviceHash = (body.deviceHash || "").trim().toLowerCase();
         const plan = getPlans(env).find((p) => p.code === body.planType);
-        if (deviceHash.length < 16 || !plan) {
+        if (!isValidDeviceHash(deviceHash) || !plan) {
           return json({ error: "Thông tin đơn hàng không hợp lệ" }, 400);
         }
 
@@ -455,9 +467,9 @@ export default {
           licenseKey?: string;
           deviceHash?: string;
         };
-        const licenseKey = (body.licenseKey || "").trim().toUpperCase();
-        const deviceHash = (body.deviceHash || "").trim();
-        if (!licenseKey || deviceHash.length < 16) {
+        const licenseKey = normalizeLicenseKey(body.licenseKey || "");
+        const deviceHash = (body.deviceHash || "").trim().toLowerCase();
+        if (!licenseKey || !isValidDeviceHash(deviceHash)) {
           return json({ error: "Thiếu mã kích hoạt hoặc deviceHash" }, 400);
         }
 
@@ -515,10 +527,32 @@ export default {
 
         if (!alreadyBound) {
           await env.DB.prepare(
-            "INSERT INTO license_activations (license_key, device_hash, activated_at) VALUES (?, ?, ?)"
+            "INSERT OR IGNORE INTO license_activations (license_key, device_hash, activated_at) VALUES (?, ?, ?)"
           )
             .bind(licenseKey, deviceHash, now)
             .run();
+
+          // Hậu kiểm nguyên tử chống race-condition 2 máy kích hoạt cùng 1 key tại cùng 1 thời điểm
+          const verifyActs = await env.DB.prepare(
+            "SELECT device_hash FROM license_activations WHERE license_key = ? ORDER BY activated_at ASC, rowid ASC"
+          )
+            .bind(licenseKey)
+            .all<{ device_hash: string }>();
+          const ordered = (verifyActs.results || []).map((r) => r.device_hash);
+          const allowedSlice = ordered.slice(0, lic.max_devices);
+          if (!allowedSlice.includes(deviceHash)) {
+            await env.DB.prepare(
+              "DELETE FROM license_activations WHERE license_key = ? AND device_hash = ?"
+            )
+              .bind(licenseKey, deviceHash)
+              .run();
+            return json(
+              {
+                error: `Mã này đã kích hoạt tối đa ${lic.max_devices} thiết bị. Liên hệ tác giả để gỡ máy cũ.`,
+              },
+              409
+            );
+          }
         }
 
         const token = await issueSignedToken(
@@ -542,8 +576,8 @@ export default {
         const body = (await request.json().catch(() => ({}))) as {
           deviceHash?: string;
         };
-        const deviceHash = (body.deviceHash || "").trim();
-        if (deviceHash.length < 16) return json({ error: "Invalid deviceHash" }, 400);
+        const deviceHash = (body.deviceHash || "").trim().toLowerCase();
+        if (!isValidDeviceHash(deviceHash)) return json({ error: "Invalid deviceHash" }, 400);
 
         const now = Date.now();
         await upsertDeviceSeen(env.DB, deviceHash, now);

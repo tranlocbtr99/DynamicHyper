@@ -211,16 +211,19 @@ private fun UniversalLiquidExpandContainer(
                     shape = cardShape
                 )
         ) {
+            val hasAnimatedPro = com.ltm.dynamichyper.billing.LicenseManager.hasAccess(
+                com.ltm.dynamichyper.billing.ProFeature.ANIMATED_IDLE_STYLES
+            )
             when {
-                forcedStyle == "weather" -> FullBleedWeatherScene(onOpenApp = onOpenApp)
-                forcedStyle == "battery_temp" -> FullBleedBatteryOrChargingScene(null, isChargingMode = false, onOpenApp = onOpenApp)
-                forcedStyle == "ram_usage" -> FullBleedRamScene(onOpenApp = onOpenApp)
+                forcedStyle == "weather" -> if (hasAnimatedPro) FullBleedWeatherScene(onOpenApp = onOpenApp) else LaunchedEffect(Unit) { onOpenApp() }
+                forcedStyle == "battery_temp" -> if (hasAnimatedPro) FullBleedBatteryOrChargingScene(null, isChargingMode = false, onOpenApp = onOpenApp) else LaunchedEffect(Unit) { onOpenApp() }
+                forcedStyle == "ram_usage" -> if (hasAnimatedPro) FullBleedRamScene(onOpenApp = onOpenApp) else LaunchedEffect(Unit) { onOpenApp() }
                 busSnapshot != null -> {
                     val snap = busSnapshot!!
                     when (snap.kind) {
-                        LiquidIslandStateBus.IslandKind.IDLE_WEATHER -> FullBleedWeatherScene(onOpenApp = onOpenApp)
-                        LiquidIslandStateBus.IslandKind.IDLE_BATTERY -> FullBleedBatteryOrChargingScene(snap, isChargingMode = false, onOpenApp = onOpenApp)
-                        LiquidIslandStateBus.IslandKind.IDLE_RAM -> FullBleedRamScene(onOpenApp = onOpenApp)
+                        LiquidIslandStateBus.IslandKind.IDLE_WEATHER -> if (hasAnimatedPro) FullBleedWeatherScene(onOpenApp = onOpenApp) else LaunchedEffect(Unit) { onOpenApp() }
+                        LiquidIslandStateBus.IslandKind.IDLE_BATTERY -> if (hasAnimatedPro) FullBleedBatteryOrChargingScene(snap, isChargingMode = false, onOpenApp = onOpenApp) else LaunchedEffect(Unit) { onOpenApp() }
+                        LiquidIslandStateBus.IslandKind.IDLE_RAM -> if (hasAnimatedPro) FullBleedRamScene(onOpenApp = onOpenApp) else LaunchedEffect(Unit) { onOpenApp() }
                         LiquidIslandStateBus.IslandKind.CHARGING -> FullBleedBatteryOrChargingScene(snap, isChargingMode = true, onOpenApp = onOpenApp)
                         LiquidIslandStateBus.IslandKind.MEDIA -> FullBleedMediaScene(snap, onDismiss = { dismissSmooth() })
                         LiquidIslandStateBus.IslandKind.NOTIFICATION -> FullBleedNotificationScene(snap, onDismiss = { dismissSmooth() })
@@ -229,7 +232,7 @@ private fun UniversalLiquidExpandContainer(
                         else -> FullBleedSystemStatusScene(snap, onOpenApp = onOpenApp)
                     }
                 }
-                else -> FullBleedWeatherScene(onOpenApp = onOpenApp)
+                else -> if (hasAnimatedPro) FullBleedWeatherScene(onOpenApp = onOpenApp) else LaunchedEffect(Unit) { onOpenApp() }
             }
 
             // Thanh nắm thu gọn chuẩn Liquid Glass ở cạnh dưới (không chồng lên icon góc trên)

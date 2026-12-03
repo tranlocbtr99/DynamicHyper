@@ -113,11 +113,15 @@ class DynamicNotificationService : NotificationListenerService() {
         mediaIslandManager.startListening()
 
         serviceScope.launch {
-            prefs.isVpnIslandEnabled.collect { enabled ->
-                if (enabled && com.ltm.dynamichyper.billing.LicenseManager.hasAccess(
-                        com.ltm.dynamichyper.billing.ProFeature.ADVANCED_ISLANDS
-                    )
-                ) {
+            kotlinx.coroutines.flow.combine(
+                prefs.isVpnIslandEnabled,
+                com.ltm.dynamichyper.billing.LicenseManager.state
+            ) { enabled, _ ->
+                enabled && com.ltm.dynamichyper.billing.LicenseManager.hasAccess(
+                    com.ltm.dynamichyper.billing.ProFeature.ADVANCED_ISLANDS
+                )
+            }.collect { shouldRun ->
+                if (shouldRun) {
                     vpnIslandManager.startListening()
                 } else {
                     vpnIslandManager.stopListening()

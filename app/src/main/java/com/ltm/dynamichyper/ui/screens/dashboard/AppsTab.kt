@@ -66,6 +66,8 @@ internal fun AppsTabScreen(
     val fixedNotifPackages by prefs.notifFixPackages.collectAsState(initial = emptySet())
     val isCoreGmsFixEnabled by prefs.isNotifFixCoreGmsEnabled.collectAsState(initial = false)
     val isHeartbeatEnabled by prefs.isNotifFixHeartbeatEnabled.collectAsState(initial = false)
+    val licenseState by com.ltm.dynamichyper.billing.LicenseManager.state.collectAsState()
+    val hasPro = licenseState.isProActive
 
     var searchQuery by remember { mutableStateOf("") }
     var selectedTab by remember { mutableStateOf(AppFilterTab.ALL) }
@@ -293,9 +295,9 @@ internal fun AppsTabScreen(
                         LiquidSettingRow(
                             title = "Giữ nhịp Push (GCM Heartbeat · PRO)",
                             subtitle = "Mặc định tắt. Bật để gửi nhịp tim nhẹ mỗi 5 phút giữ kết nối thông báo.",
-                            checked = isHeartbeatEnabled,
+                            checked = hasPro && isHeartbeatEnabled,
                             onCheckedChange = { enable ->
-                                if (enable && !com.ltm.dynamichyper.billing.LicenseManager.hasAccess(
+                                if (!com.ltm.dynamichyper.billing.LicenseManager.hasAccess(
                                         com.ltm.dynamichyper.billing.ProFeature.NOTIFICATION_FIXER_ALL_APPS
                                     )
                                 ) {
@@ -373,15 +375,24 @@ internal fun AppsTabScreen(
                                 onClick = {
                                     if (isRunningBatchFix) return@LiquidActionPill
                                     scope.launch {
+                                        val allowedPkgs = fixedNotifPackages.filter {
+                                            com.ltm.dynamichyper.billing.LicenseManager.canFixNotificationFor(it)
+                                        }.toSet()
+                                        val lockedCount = fixedNotifPackages.size - allowedPkgs.size
+                                        if (fixedNotifPackages.isNotEmpty() && allowedPkgs.isEmpty()) {
+                                            showPaywall = true
+                                            return@launch
+                                        }
                                         isRunningBatchFix = true
                                         val res = withContext(Dispatchers.IO) {
-                                            NotificationFixEngine.applyBatch(context, fixedNotifPackages, includeCoreGms = true)
+                                            NotificationFixEngine.applyBatch(context, allowedPkgs, includeCoreGms = true)
                                         }
                                         if (res.shizukuAvailable) {
                                             prefs.setNotifFixCoreGmsEnabled(res.coreGmsOk)
                                             prefs.setNotifFixLastApplied(System.currentTimeMillis())
                                             pushHealth = withContext(Dispatchers.IO) { NotificationFixEngine.checkPushHealth(context) }
-                                            Toast.makeText(context, "Đã áp dụng Core GMS + ${res.successCount}/${res.totalCount} app", Toast.LENGTH_SHORT).show()
+                                            val extra = if (lockedCount > 0) " (Bỏ qua $lockedCount app PRO)" else ""
+                                            Toast.makeText(context, "Đã áp dụng Core GMS + ${res.successCount}/${res.totalCount} app$extra", Toast.LENGTH_SHORT).show()
                                         } else {
                                             NotificationFixEngine.openMiuiAutoStartSettings(context)
                                             Toast.makeText(context, "Chưa bật Shizuku — đã mở Tự khởi chạy HyperOS", Toast.LENGTH_LONG).show()

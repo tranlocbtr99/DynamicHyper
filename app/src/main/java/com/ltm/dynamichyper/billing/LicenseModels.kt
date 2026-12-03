@@ -55,19 +55,25 @@ data class LicenseState(
     val planType: PlanType = PlanType.FREE,
     val licenseKey: String? = null,
     val expiresAt: Long = 0L,
-    val isVerified: Boolean = false
+    val isVerified: Boolean = false,
+    val lastTrustedTimeMs: Long = 0L
 ) {
     val isProActive: Boolean
-        get() {
-            if (!isVerified || planType == PlanType.FREE) return false
-            if (planType == PlanType.LIFETIME || expiresAt == 0L) return true
-            return System.currentTimeMillis() < expiresAt
-        }
+        get() = isProActiveAt(System.currentTimeMillis())
+
+    fun isProActiveAt(nowMs: Long): Boolean {
+        if (!isVerified || planType == PlanType.FREE) return false
+        // Chống tua ngược đồng hồ ngay cả khi app đang chạy trong RAM
+        if (lastTrustedTimeMs > 0L && nowMs + 10 * 60 * 1000L < lastTrustedTimeMs) return false
+        if (planType == PlanType.LIFETIME || expiresAt == 0L) return true
+        val effectiveNow = maxOf(nowMs, lastTrustedTimeMs)
+        return effectiveNow < expiresAt
+    }
 
     fun remainingDays(nowMs: Long = System.currentTimeMillis()): Int {
-        if (!isProActive) return 0
+        if (!isProActiveAt(nowMs)) return 0
         if (planType == PlanType.LIFETIME || expiresAt == 0L) return Int.MAX_VALUE
-        val diff = expiresAt - nowMs
+        val diff = expiresAt - maxOf(nowMs, lastTrustedTimeMs)
         if (diff <= 0L) return 0
         return ((diff + 86_399_999L) / 86_400_000L).toInt().coerceAtLeast(1)
     }

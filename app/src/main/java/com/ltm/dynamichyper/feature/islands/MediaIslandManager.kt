@@ -131,7 +131,9 @@ class MediaIslandManager(
                 return@launch
             }
             val token = extractSessionToken(sbn.notification) ?: return@launch
-            val paletteEnabled = prefs.isPaletteColorEnabled.first()
+            val paletteEnabled = com.ltm.dynamichyper.billing.LicenseManager.hasAccess(
+                com.ltm.dynamichyper.billing.ProFeature.ADVANCED_ISLANDS
+            ) && prefs.isPaletteColorEnabled.first()
 
             withContext(Dispatchers.Default) {
                 attachControllerIfNeeded(sbn, token)

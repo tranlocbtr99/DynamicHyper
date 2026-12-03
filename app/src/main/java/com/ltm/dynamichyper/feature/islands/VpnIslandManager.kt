@@ -93,6 +93,12 @@ class VpnIslandManager(private val context: Context) {
     }
 
     private fun showVpnIsland() {
+        if (!com.ltm.dynamichyper.billing.LicenseManager.hasAccess(
+                com.ltm.dynamichyper.billing.ProFeature.ADVANCED_ISLANDS
+            )
+        ) {
+            return
+        }
         try {
             val jsonParam = """
             {
