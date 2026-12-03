@@ -124,11 +124,10 @@ object NotificationPayloadBuilder {
         }
 
         val isLocked = FocusProtocolHelper.isKeyguardLocked(context)
-        val islandTtlMs = if (isMedia || isAlarm || progressPercent != null) 86_400_000 else 300_000
         val paramIsland = JSONObject().apply {
             put("islandProperty", if (isLocked) 0 else 1)
             put("islandPriority", if (isAlarm) 5 else 3)
-            put("islandTimeout", islandTtlMs)
+            put("islandTimeout", 86400000)
             put("islandOrder", false)
             put("dismissIsland", false)
             put("maxSize", false)
@@ -174,7 +173,7 @@ object NotificationPayloadBuilder {
             put("business", "bridge_${sbn.packageName}")
             put("updatable", true)
             put("ticker", if (cleanText.isNotBlank()) "$title: $cleanText" else title)
-            put("timeout", islandTtlMs)
+            put("timeout", 86400000)
             put("enableFloat", shouldFloatOnArrival)
             put("isShowNotification", showInNotificationShade)
             put("islandFirstFloat", shouldFloatOnArrival)

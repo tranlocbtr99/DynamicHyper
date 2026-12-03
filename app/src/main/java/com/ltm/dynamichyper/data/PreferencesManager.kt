@@ -43,7 +43,7 @@ class PreferencesManager(private val context: Context) {
         val KEY_IDLE_ISLAND_STYLE = stringPreferencesKey("idle_island_style")
         val KEY_IDLE_ISLAND_MODE = stringPreferencesKey("idle_island_mode") // "compact" or "widget"
         val KEY_NOTIFICATION_GRADIENT_GLOW = booleanPreferencesKey("notification_gradient_glow")
-        val KEY_PERSISTENT_NOTIFICATION_ISLAND = booleanPreferencesKey("persistent_notification_island_v2")
+        val KEY_PERSISTENT_NOTIFICATION_ISLAND = booleanPreferencesKey("persistent_notification_island_v3")
         val KEY_CALL_ISLAND_ENABLED = booleanPreferencesKey("call_island_enabled")
         val KEY_BLOCK_FULLSCREEN_CALL = booleanPreferencesKey("block_fullscreen_call")
         val KEY_HIDE_ORIGINAL_NOTIFICATION = booleanPreferencesKey("hide_original_notification_v2")
@@ -192,7 +192,7 @@ class PreferencesManager(private val context: Context) {
     val idleIslandStyle: Flow<String> = context.dataStore.data.map { it[KEY_IDLE_ISLAND_STYLE] ?: "minimal" }
     val idleIslandMode: Flow<String> = context.dataStore.data.map { it[KEY_IDLE_ISLAND_MODE] ?: "compact" }
     val isNotificationGradientGlow: Flow<Boolean> = context.dataStore.data.map { it[KEY_NOTIFICATION_GRADIENT_GLOW] ?: true }
-    val isPersistentNotificationIsland: Flow<Boolean> = context.dataStore.data.map { it[KEY_PERSISTENT_NOTIFICATION_ISLAND] ?: false }
+    val isPersistentNotificationIsland: Flow<Boolean> = context.dataStore.data.map { it[KEY_PERSISTENT_NOTIFICATION_ISLAND] ?: true }
     val isCallIslandEnabled: Flow<Boolean> = context.dataStore.data.map { it[KEY_CALL_ISLAND_ENABLED] ?: true }
     val isBlockFullscreenCall: Flow<Boolean> = context.dataStore.data.map { it[KEY_BLOCK_FULLSCREEN_CALL] ?: true }
     val isHideOriginalNotification: Flow<Boolean> = context.dataStore.data.map { it[KEY_HIDE_ORIGINAL_NOTIFICATION] ?: true }

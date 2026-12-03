@@ -630,26 +630,23 @@ class DynamicNotificationService : NotificationListenerService() {
         val isGradientGlow = hasAdvancedPro && prefs.isNotificationGradientGlow.first()
         val isLiquidStyle = hasAdvancedPro && prefs.isLiquidNotificationStyle.first()
         val displayTitle = title.ifBlank { sbn.packageName.substringAfterLast('.') }
-        // Dựng Notification + xử lý Bitmap/Palette trên Dispatchers.Default để giữ Main Thread mượt 120fps
-        val notification = withContext(Dispatchers.Default) {
-            NotificationPayloadBuilder.buildAppFocusNotification(
-                context = this@DynamicNotificationService,
-                sbn = sbn,
-                title = displayTitle,
-                text = text,
-                isMedia = isMedia,
-                isAlarm = isAlarm,
-                progressPercent = progressPercent,
-                isNewMessage = isNewMessage,
-                isPaletteEnabled = isPaletteEnabled,
-                isGradientGlow = isGradientGlow,
-                dynamicIslandId = dynamicIslandId,
-                showInNotificationShade = showInNotificationShade,
-                suppressFloat = suppressFloat,
-                inboxLines = inboxLines,
-                isLiquidStyle = isLiquidStyle
-            )
-        }
+        val notification = NotificationPayloadBuilder.buildAppFocusNotification(
+            context = this,
+            sbn = sbn,
+            title = displayTitle,
+            text = text,
+            isMedia = isMedia,
+            isAlarm = isAlarm,
+            progressPercent = progressPercent,
+            isNewMessage = isNewMessage,
+            isPaletteEnabled = isPaletteEnabled,
+            isGradientGlow = isGradientGlow,
+            dynamicIslandId = dynamicIslandId,
+            showInNotificationShade = showInNotificationShade,
+            suppressFloat = suppressFloat,
+            inboxLines = inboxLines,
+            isLiquidStyle = isLiquidStyle
+        )
 
         FocusProtocolHelper.postNotificationSafely(this, dynamicIslandId, notification, scope = serviceScope)
         val otpForBus = if (!isMedia && !isAlarm) com.ltm.dynamichyper.core.SmartActionsExtractor.findOtpCode("$title $text") else null
