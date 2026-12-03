@@ -197,12 +197,13 @@ class TorchIslandManager(
     }
 
     fun hideTorchIsland() {
+        IdleIslandManager.setBlockerStatic("torch", false)
         com.ltm.dynamichyper.core.IslandProbe.cancelTrack(TORCH_ISLAND_ID)
         com.ltm.dynamichyper.core.ShizukuEngine.clearPostedActiveId(TORCH_ISLAND_ID)
         try {
             NotificationManagerCompat.from(context).cancel(TORCH_ISLAND_ID)
         } catch (_: Throwable) {}
-        IdleIslandManager.reassertStatic()
+        IdleIslandManager.reassertStatic(force = true, delayMs = 150L)
     }
 
     private fun createTorchBitmap(): Bitmap = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888).apply {
@@ -221,11 +222,13 @@ class TorchToggleReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
         if (intent?.action == TorchIslandManager.ACTION_TOGGLE_TORCH_OFF) {
             TorchIslandManager.turnTorchOff(context)
+            IdleIslandManager.setBlockerStatic("torch", false)
+            com.ltm.dynamichyper.core.IslandProbe.cancelTrack(TorchIslandManager.TORCH_ISLAND_ID)
             com.ltm.dynamichyper.core.ShizukuEngine.clearPostedActiveId(TorchIslandManager.TORCH_ISLAND_ID)
             try {
                 NotificationManagerCompat.from(context).cancel(TorchIslandManager.TORCH_ISLAND_ID)
             } catch (_: Throwable) {}
-            IdleIslandManager.reassertStatic()
+            IdleIslandManager.reassertStatic(force = true, delayMs = 150L)
         }
     }
 }

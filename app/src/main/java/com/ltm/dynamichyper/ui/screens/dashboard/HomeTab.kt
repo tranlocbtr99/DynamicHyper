@@ -13,6 +13,7 @@ import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -28,6 +29,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -116,8 +119,32 @@ internal fun HomeTabScreen(
     var showRestrictedDialog by remember { mutableStateOf(false) }
     var showRevokeDialog by remember { mutableStateOf(false) }
     var updateInfoState by remember { mutableStateOf<UpdateInfo?>(null) }
+    var pendingAvailableUpdate by remember { mutableStateOf(OtaUpdateManager.latestCachedUpdate?.takeIf { it.hasUpdate }) }
+    val otaDownloadState by OtaUpdateManager.downloadState.collectAsState()
     var isCheckingUpdate by remember { mutableStateOf(false) }
     var isTogglingCoreGms by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        val openFromNotif = (context as? android.app.Activity)?.intent
+            ?.getBooleanExtra(OtaUpdateManager.EXTRA_OPEN_OTA, false) == true
+        val curDl = OtaUpdateManager.downloadState.value
+        if (openFromNotif && curDl is com.ltm.dynamichyper.core.OtaDownloadState.ReadyToInstall) {
+            updateInfoState = OtaUpdateManager.latestCachedUpdate ?: UpdateInfo(
+                hasUpdate = true,
+                latestVersion = curDl.version,
+                downloadUrl = "",
+                changelog = ""
+            )
+            return@LaunchedEffect
+        }
+        val autoUpdate = OtaUpdateManager.checkUpdate(context)
+        if (autoUpdate != null && autoUpdate.hasUpdate) {
+            pendingAvailableUpdate = autoUpdate
+            if (openFromNotif || OtaUpdateManager.shouldAutoPromptInApp(context)) {
+                updateInfoState = autoUpdate
+            }
+        }
+    }
 
     val postNotifLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -207,13 +234,37 @@ internal fun HomeTabScreen(
                 modifier = Modifier.weight(1f),
                 onClick = { showDiagnosticDialog = true }
             )
+            val hasPendingOta = pendingAvailableUpdate != null ||
+                otaDownloadState is com.ltm.dynamichyper.core.OtaDownloadState.ReadyToInstall ||
+                otaDownloadState is com.ltm.dynamichyper.core.OtaDownloadState.Downloading
             LiquidActionPill(
-                text = if (isCheckingUpdate) "Đang tìm..." else "OTA",
+                text = when {
+                    isCheckingUpdate -> "Đang tìm..."
+                    otaDownloadState is com.ltm.dynamichyper.core.OtaDownloadState.Downloading ->
+                        "Tải ${(otaDownloadState as com.ltm.dynamichyper.core.OtaDownloadState.Downloading).progress}%"
+                    otaDownloadState is com.ltm.dynamichyper.core.OtaDownloadState.ReadyToInstall -> "Cài OTA"
+                    pendingAvailableUpdate != null -> "OTA · Mới"
+                    else -> "OTA"
+                },
                 icon = Icons.Default.CloudSync,
-                active = false,
-                accentColor = OceanGlowPrimary,
+                active = hasPendingOta,
+                accentColor = if (hasPendingOta) AppleGreen else OceanGlowPrimary,
                 modifier = Modifier.weight(1f),
                 onClick = {
+                    val ready = otaDownloadState as? com.ltm.dynamichyper.core.OtaDownloadState.ReadyToInstall
+                    if (ready != null) {
+                        updateInfoState = pendingAvailableUpdate ?: UpdateInfo(
+                            hasUpdate = true,
+                            latestVersion = ready.version,
+                            downloadUrl = "",
+                            changelog = ""
+                        )
+                        return@LiquidActionPill
+                    }
+                    if (otaDownloadState is com.ltm.dynamichyper.core.OtaDownloadState.Downloading) {
+                        updateInfoState = pendingAvailableUpdate ?: OtaUpdateManager.latestCachedUpdate
+                        return@LiquidActionPill
+                    }
                     if (isCheckingUpdate) return@LiquidActionPill
                     scope.launch {
                         isCheckingUpdate = true
@@ -222,8 +273,10 @@ internal fun HomeTabScreen(
                         if (update == null) {
                             Toast.makeText(context, "Không thể kiểm tra cập nhật. Vui lòng kiểm tra mạng!", Toast.LENGTH_SHORT).show()
                         } else if (update.hasUpdate) {
+                            pendingAvailableUpdate = update
                             updateInfoState = update
                         } else {
+                            pendingAvailableUpdate = null
                             Toast.makeText(context, "Đang dùng bản mới nhất ($currentVersion)!", Toast.LENGTH_SHORT).show()
                         }
                     }
@@ -973,18 +1026,23 @@ internal fun HomeTabScreen(
         )
     }
     updateInfoState?.let { info ->
-        AlertDialog(
-            onDismissRequest = { updateInfoState = null },
-            title = { Text("Có bản cập nhật mới: v${info.latestVersion}") },
-            text = { Text(info.changelog) },
-            confirmButton = {
-                TextButton(onClick = {
-                    val dl = info.downloadUrl
-                    updateInfoState = null
-                    OtaUpdateManager.startDownloadAndInstall(context, dl)
-                }) { Text("Tải & Cài đặt") }
+        LiquidOtaUpdateDialog(
+            info = info,
+            downloadState = otaDownloadState,
+            onStartDownload = {
+                OtaUpdateManager.downloadApkOnly(context, info.latestVersion, info.downloadUrl)
             },
-            dismissButton = { TextButton(onClick = { updateInfoState = null }) { Text("Để sau") } }
+            onInstallNow = { file ->
+                OtaUpdateManager.installDownloadedApk(context, info.latestVersion, file)
+            },
+            onOpenBrowser = {
+                OtaUpdateManager.openInBrowser(context, info.downloadUrl)
+            },
+            onDismissLater = {
+                OtaUpdateManager.markUserDeferred(context, 12)
+                OtaUpdateManager.resetDownloadStateIfError()
+                updateInfoState = null
+            }
         )
     }
 }
@@ -1174,6 +1232,335 @@ private fun DemoScenarioPickerDialog(
                 modifier = Modifier.fillMaxWidth(),
                 onClick = { onDismiss(); onTestThermalGuard() }
             )
+        }
+    }
+}
+
+@Composable
+private fun LiquidOtaUpdateDialog(
+    info: UpdateInfo,
+    downloadState: com.ltm.dynamichyper.core.OtaDownloadState,
+    onStartDownload: () -> Unit,
+    onInstallNow: (java.io.File) -> Unit,
+    onOpenBrowser: () -> Unit,
+    onDismissLater: () -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    var visible by remember { mutableStateOf(false) }
+    var isClosing by remember { mutableStateOf(false) }
+    val tiltX = com.ltm.dynamichyper.feature.islands.rememberDeviceTiltX()
+    var touchPos by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Unspecified) }
+    var touchTriggerId by remember { mutableLongStateOf(0L) }
+
+    fun dismissSmooth() {
+        if (isClosing) return
+        isClosing = true
+        scope.launch {
+            visible = false
+            kotlinx.coroutines.delay(130)
+            onDismissLater()
+        }
+    }
+
+    LaunchedEffect(Unit) { visible = true }
+
+    val scale by animateFloatAsState(
+        targetValue = if (visible) 1f else 0.76f,
+        animationSpec = LiquidSprings.droplet(),
+        label = "otaDialogScale"
+    )
+    val alpha by animateFloatAsState(
+        targetValue = if (visible) 1f else 0f,
+        animationSpec = androidx.compose.animation.core.tween(140),
+        label = "otaDialogAlpha"
+    )
+
+    val summaryLines = remember(info.changelog) {
+        OtaUpdateManager.summarizeChangelog(info.changelog, maxLines = 4)
+    }
+    val shape = RoundedCornerShape(28.dp)
+
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = { dismissSmooth() },
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.56f * alpha))
+                .clickable(
+                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                    indication = null
+                ) { dismissSmooth() }
+                .padding(horizontal = 24.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 360.dp)
+                    .graphicsLayer {
+                        scaleX = scale
+                        scaleY = scale
+                        this.alpha = alpha
+                    }
+                    .shadow(28.dp, shape, ambientColor = OceanGlowCyan.copy(alpha = 0.42f), spotColor = Color.Black)
+                    .clip(shape)
+                    .pointerInput(Unit) {
+                        detectTapGestures { pos ->
+                            touchPos = pos
+                            touchTriggerId++
+                        }
+                    }
+                    .border(
+                        width = 0.85.dp,
+                        brush = Brush.linearGradient(
+                            listOf(
+                                Color.White.copy(alpha = 0.46f),
+                                OceanGlowCyan.copy(alpha = 0.25f),
+                                OceanGlowPrimary.copy(alpha = 0.35f)
+                            )
+                        ),
+                        shape = shape
+                    )
+            ) {
+                com.ltm.dynamichyper.feature.islands.LiquidCardAgslBackdrop(
+                    baseColor = Color(0xFF071426),
+                    accentA = OceanGlowPrimary,
+                    accentB = OceanGlowCyan,
+                    tiltX = tiltX,
+                    touchPos = touchPos,
+                    touchTriggerId = touchTriggerId,
+                    modifier = Modifier.matchParentSize()
+                )
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(20.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .background(OceanGlowCyan.copy(alpha = 0.24f))
+                                    .border(0.75.dp, Color.White.copy(alpha = 0.35f), CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(Icons.Default.SystemUpdate, null, tint = OceanGlowCyan, modifier = Modifier.size(18.dp))
+                            }
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column {
+                                Text(
+                                    text = "Cập nhật mới",
+                                    color = Color.White,
+                                    fontSize = 15.5.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = "v${info.latestVersion}",
+                                    color = OceanGlowCyan,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(28.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.12f))
+                                .border(0.65.dp, Color.White.copy(alpha = 0.25f), CircleShape)
+                                .liquidPress(onClick = { dismissSmooth() }),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Default.Close, contentDescription = "Đóng", tint = Color.White, modifier = Modifier.size(15.dp))
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    // Tóm tắt ngắn gọn 3-4 ý
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(Color.White.copy(alpha = 0.07f))
+                            .border(0.65.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(18.dp))
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        summaryLines.forEach { line ->
+                            Row(verticalAlignment = Alignment.Top) {
+                                Text("•", color = OceanGlowCyan, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = line,
+                                    color = Color.White.copy(alpha = 0.90f),
+                                    fontSize = 12.5.sp,
+                                    lineHeight = 17.sp
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    when (downloadState) {
+                        is com.ltm.dynamichyper.core.OtaDownloadState.Downloading -> {
+                            val pct = downloadState.progress.coerceIn(0, 100)
+                            val sizeLabel = if (downloadState.totalMb > 0f) {
+                                String.format(java.util.Locale.US, "%.1f / %.1f MB", downloadState.downloadedMb, downloadState.totalMb)
+                            } else {
+                                "Đang tải gói cài đặt..."
+                            }
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(sizeLabel, color = Color.White.copy(alpha = 0.85f), fontSize = 12.sp)
+                                    Text("$pct%", color = OceanGlowCyan, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(8.dp)
+                                        .clip(CircleShape)
+                                        .background(Color.White.copy(alpha = 0.14f))
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth((pct / 100f).coerceAtLeast(0.03f))
+                                            .fillMaxHeight()
+                                            .clip(CircleShape)
+                                            .background(Brush.horizontalGradient(listOf(OceanGlowPrimary, OceanGlowCyan)))
+                                    )
+                                }
+                                Spacer(modifier = Modifier.height(4.dp))
+                                LiquidActionPill(
+                                    text = "Thu gọn (tải nền)",
+                                    active = false,
+                                    accentColor = OceanGlowCyan,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    onClick = { dismissSmooth() }
+                                )
+                            }
+                        }
+
+                        is com.ltm.dynamichyper.core.OtaDownloadState.ReadyToInstall -> {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(CircleShape)
+                                        .background(AppleGreen.copy(alpha = 0.18f))
+                                        .border(0.7.dp, AppleGreen.copy(alpha = 0.45f), CircleShape)
+                                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(Icons.Default.CheckCircle, null, tint = AppleGreen, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = "Đã tải xong v${downloadState.version} · Sẵn sàng cài đặt",
+                                        color = Color.White,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    LiquidActionPill(
+                                        text = "Cài đặt sau",
+                                        active = false,
+                                        accentColor = OceanGlowCyan,
+                                        modifier = Modifier.weight(1f),
+                                        onClick = { dismissSmooth() }
+                                    )
+                                    LiquidActionPill(
+                                        text = "Cài đặt ngay",
+                                        icon = Icons.Default.DownloadDone,
+                                        active = true,
+                                        accentColor = AppleGreen,
+                                        modifier = Modifier.weight(1.25f),
+                                        onClick = { onInstallNow(downloadState.apkFile) }
+                                    )
+                                }
+                            }
+                        }
+
+                        is com.ltm.dynamichyper.core.OtaDownloadState.Installing -> {
+                            LiquidActionPill(
+                                text = "Đang cài đặt...",
+                                active = true,
+                                accentColor = AppleGreen,
+                                modifier = Modifier.fillMaxWidth(),
+                                onClick = {}
+                            )
+                        }
+
+                        is com.ltm.dynamichyper.core.OtaDownloadState.Error -> {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(
+                                    text = "Lỗi: ${downloadState.message}",
+                                    color = Color(0xFFFF8A80),
+                                    fontSize = 12.sp
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    LiquidActionPill(
+                                        text = "Mở trình duyệt",
+                                        active = false,
+                                        accentColor = OceanGlowCyan,
+                                        modifier = Modifier.weight(1f),
+                                        onClick = { onOpenBrowser() }
+                                    )
+                                    LiquidActionPill(
+                                        text = "Thử lại",
+                                        active = true,
+                                        accentColor = OceanGlowPrimary,
+                                        modifier = Modifier.weight(1f),
+                                        onClick = onStartDownload
+                                    )
+                                }
+                            }
+                        }
+
+                        com.ltm.dynamichyper.core.OtaDownloadState.Idle -> {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                LiquidActionPill(
+                                    text = "Để sau",
+                                    active = false,
+                                    accentColor = OceanGlowCyan,
+                                    modifier = Modifier.weight(1f),
+                                    onClick = { dismissSmooth() }
+                                )
+                                LiquidActionPill(
+                                    text = "Tải cập nhật",
+                                    icon = Icons.Default.Download,
+                                    active = true,
+                                    accentColor = OceanGlowPrimary,
+                                    modifier = Modifier.weight(1.25f),
+                                    onClick = onStartDownload
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }

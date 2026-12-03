@@ -36,8 +36,15 @@ object BankIslandManager {
     fun showBankIsland(
         context: Context,
         event: BankTransactionParser.BankEvent,
-        contentIntent: PendingIntent? = null
+        contentIntent: PendingIntent? = null,
+        isDemo: Boolean = false
     ) {
+        if (!isDemo && !com.ltm.dynamichyper.billing.LicenseManager.hasAccess(
+                com.ltm.dynamichyper.billing.ProFeature.ADVANCED_ISLANDS
+            )
+        ) {
+            return
+        }
         val now = System.currentTimeMillis()
         if (event.eventId == lastEventId && now - lastEventAt < 4_000L) return
         lastEventId = event.eventId
@@ -143,12 +150,13 @@ object BankIslandManager {
     fun hideBankIsland(context: Context) {
         autoHideJob?.cancel()
         autoHideJob = null
+        IdleIslandManager.setBlockerStatic("bank", false)
         com.ltm.dynamichyper.core.IslandProbe.cancelTrack(BANK_ISLAND_ID)
         com.ltm.dynamichyper.core.ShizukuEngine.clearPostedActiveId(BANK_ISLAND_ID)
         try {
             NotificationManagerCompat.from(context).cancel(BANK_ISLAND_ID)
         } catch (_: Throwable) {}
-        IdleIslandManager.reassertStatic()
+        IdleIslandManager.reassertStatic(force = true, delayMs = 150L)
     }
 
     private fun createBankBitmap(isCredit: Boolean, accentHex: String): Bitmap =

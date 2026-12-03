@@ -171,6 +171,11 @@ class KeepAliveService : Service() {
         if (heartbeatJob?.isActive == true) return
         val prefs = PreferencesManager(applicationContext)
         heartbeatJob = CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            delay(30_000L)
+            try {
+                com.ltm.dynamichyper.core.OtaUpdateManager.checkAndNotifyBackgroundUpdate(applicationContext)
+            } catch (_: Throwable) {}
+
             var tickCount = 0
             while (isActive) {
                 delay(5 * 60 * 1000L)
@@ -186,10 +191,11 @@ class KeepAliveService : Service() {
                 if (enabled && hasPro) {
                     NotificationFixEngine.sendPushHeartbeat(applicationContext)
                 }
-                // Tự phục hồi định kỳ (Periodic Auto-Heal) mỗi 6 giờ (72 chu kỳ x 5 phút)
+                // Tự phục hồi định kỳ & kiểm tra OTA ngầm mỗi 6 giờ (72 chu kỳ x 5 phút)
                 if (tickCount % 72 == 0) {
                     try {
                         NotificationFixEngine.applyAllSaved(applicationContext, prefs)
+                        com.ltm.dynamichyper.core.OtaUpdateManager.checkAndNotifyBackgroundUpdate(applicationContext)
                     } catch (_: Throwable) {}
                 }
             }

@@ -2,6 +2,7 @@ package com.ltm.dynamichyper.core
 
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -14,8 +15,13 @@ import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import androidx.core.content.FileProvider
 import com.google.gson.JsonParser
+import com.ltm.dynamichyper.MainActivity
+import com.ltm.dynamichyper.R
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -29,11 +35,125 @@ data class UpdateInfo(
     val changelog: String
 )
 
+sealed class OtaDownloadState {
+    data object Idle : OtaDownloadState()
+    data class Downloading(
+        val version: String,
+        val progress: Int,
+        val downloadedMb: Float,
+        val totalMb: Float
+    ) : OtaDownloadState()
+    data class ReadyToInstall(val version: String, val apkFile: File) : OtaDownloadState()
+    data class Installing(val version: String) : OtaDownloadState()
+    data class Error(val message: String) : OtaDownloadState()
+}
+
 object OtaUpdateManager {
     private const val TAG = "DynamicHyper:OTA"
     private const val GITHUB_REPO = "tranlocbtr99/DynamicHyper"
     private const val CHANNEL_ID = "ota_update_channel"
+    private const val ALERT_CHANNEL_ID = "ota_update_alert_channel"
     private const val NOTIFICATION_ID = 2026
+    private const val ALERT_NOTIFICATION_ID = 2027
+    private const val PREF_OTA = "dh_ota_prefs"
+    private const val KEY_LAST_NOTIFIED_VER = "last_notified_ota_ver"
+    private const val KEY_DISMISSED_UNTIL_MS = "dismissed_ota_until_ms"
+    const val EXTRA_OPEN_OTA = "extra_open_ota"
+
+    private val _downloadState = MutableStateFlow<OtaDownloadState>(OtaDownloadState.Idle)
+    val downloadState: StateFlow<OtaDownloadState> = _downloadState.asStateFlow()
+
+    @Volatile
+    var latestCachedUpdate: UpdateInfo? = null
+        private set
+
+    /**
+     * Rút gọn changelog Markdown thành tối đa 4 ý ngắn gọn, dễ đọc trên thẻ Kính Lỏng.
+     */
+    fun summarizeChangelog(raw: String, maxLines: Int = 4): List<String> {
+        val bullets = raw.lines()
+            .map { it.trim() }
+            .filter { it.isNotBlank() && !it.startsWith("#") && !it.startsWith("http") && !it.startsWith("---") }
+            .map { line ->
+                line.removePrefix("-")
+                    .removePrefix("*")
+                    .removePrefix("•")
+                    .replace("**", "")
+                    .replace("`", "")
+                    .trim()
+            }
+            .filter { it.length >= 6 }
+            .take(maxLines)
+            .map { if (it.length > 92) it.take(89) + "..." else it }
+        return if (bullets.isNotEmpty()) bullets else listOf("Cải thiện hiệu năng, độ mượt Kính Lỏng và sửa lỗi.")
+    }
+
+    fun markUserDeferred(context: Context, hours: Int = 12) {
+        context.applicationContext.getSharedPreferences(PREF_OTA, Context.MODE_PRIVATE)
+            .edit()
+            .putLong(KEY_DISMISSED_UNTIL_MS, System.currentTimeMillis() + hours * 3_600_000L)
+            .apply()
+    }
+
+    fun shouldAutoPromptInApp(context: Context): Boolean {
+        val until = context.applicationContext.getSharedPreferences(PREF_OTA, Context.MODE_PRIVATE)
+            .getLong(KEY_DISMISSED_UNTIL_MS, 0L)
+        return System.currentTimeMillis() >= until
+    }
+
+    fun resetDownloadStateIfError() {
+        if (_downloadState.value is OtaDownloadState.Error) {
+            _downloadState.value = OtaDownloadState.Idle
+        }
+    }
+
+    suspend fun checkAndNotifyBackgroundUpdate(context: Context) {
+        val appCtx = context.applicationContext
+        val info = checkUpdate(appCtx) ?: return
+        latestCachedUpdate = info
+        if (!info.hasUpdate) return
+
+        val sp = appCtx.getSharedPreferences(PREF_OTA, Context.MODE_PRIVATE)
+        val lastNotified = sp.getString(KEY_LAST_NOTIFIED_VER, "") ?: ""
+        if (lastNotified == info.latestVersion) return
+
+        sp.edit().putString(KEY_LAST_NOTIFIED_VER, info.latestVersion).apply()
+
+        try {
+            val nm = appCtx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            val ch = NotificationChannel(
+                ALERT_CHANNEL_ID,
+                "Thông báo cập nhật DynamicHyper",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "Báo tự động khi có bản cập nhật DynamicHyper mới"
+            }
+            nm.createNotificationChannel(ch)
+
+            val tapIntent = Intent(appCtx, MainActivity::class.java).apply {
+                putExtra(EXTRA_OPEN_OTA, true)
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            }
+            val tapPi = PendingIntent.getActivity(
+                appCtx,
+                ALERT_NOTIFICATION_ID,
+                tapIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+
+            val summary = summarizeChangelog(info.changelog, 1).firstOrNull()
+                ?: "Chạm để xem & tải bản cập nhật mới"
+            val notif = NotificationCompat.Builder(appCtx, ALERT_CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_stat_dynamic_hyper)
+                .setContentTitle("DynamicHyper có bản mới v${info.latestVersion}")
+                .setContentText(summary)
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setAutoCancel(true)
+                .setContentIntent(tapPi)
+                .build()
+            nm.notify(ALERT_NOTIFICATION_ID, notif)
+        } catch (_: Throwable) {}
+    }
 
     fun getCurrentVersion(context: Context): String {
         return try {
@@ -195,11 +315,13 @@ object OtaUpdateManager {
     }
 
     /**
-     * Tải tệp APK trực tiếp qua Coroutine an toàn trong thư mục app-specific
-     * Tránh hoàn toàn lỗi Scoped Storage EACCES (Permission Denied) và lỗi parse package
+     * Tải APK trực tiếp vào thư mục app-specific, phát tiến trình % qua `downloadState`.
+     * Khi tải xong chuyển sang `ReadyToInstall` để người dùng chọn Cài đặt ngay hoặc Cài đặt sau.
      */
-    fun startDownloadAndInstall(context: Context, downloadUrl: String) {
+    fun downloadApkOnly(context: Context, version: String, downloadUrl: String) {
+        if (_downloadState.value is OtaDownloadState.Downloading) return
         val appContext = context.applicationContext
+        _downloadState.value = OtaDownloadState.Downloading(version, 0, 0f, 0f)
 
         CoroutineScope(Dispatchers.IO).launch {
             val notifManager = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -215,7 +337,7 @@ object OtaUpdateManager {
 
             val notifBuilder = NotificationCompat.Builder(appContext, CHANNEL_ID)
                 .setSmallIcon(android.R.drawable.stat_sys_download)
-                .setContentTitle("Dynamic Hyper Đang Tải Cập Nhật")
+                .setContentTitle("Dynamic Hyper Đang Tải v$version")
                 .setContentText("Đang kết nối máy chủ...")
                 .setProgress(100, 0, true)
                 .setOngoing(true)
@@ -226,7 +348,6 @@ object OtaUpdateManager {
             } catch (_: Exception) {}
 
             try {
-                // Theo dõi HTTP Redirect (GitHub Releases luôn redirect 302 sang AWS S3 / objects.githubusercontent)
                 var currentUrl = downloadUrl
                 var connection: HttpURLConnection
                 var redirectCount = 0
@@ -258,26 +379,21 @@ object OtaUpdateManager {
                 }
 
                 if (connection.responseCode != HttpURLConnection.HTTP_OK) {
-                    withContext(Dispatchers.Main) {
-                        Toast.makeText(appContext, "Không thể tải bản cập nhật (Mã lỗi ${connection.responseCode}). Đang mở trình duyệt...", Toast.LENGTH_LONG).show()
-                        openInBrowser(appContext, downloadUrl)
-                    }
                     notifManager.cancel(NOTIFICATION_ID)
+                    _downloadState.value = OtaDownloadState.Error("Máy chủ trả mã lỗi ${connection.responseCode}")
                     return@launch
                 }
 
-                // Dùng thư mục app-specific ngoài (không bị giới hạn Scoped Storage EACCES trên Android 11+)
                 val storageDir = appContext.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: appContext.cacheDir
                 if (!storageDir.exists()) storageDir.mkdirs()
 
                 val apkFile = File(storageDir, "DynamicHyper-Update.apk")
-                if (apkFile.exists()) {
-                    apkFile.delete()
-                }
+                if (apkFile.exists()) apkFile.delete()
 
                 val contentLength = connection.contentLength
+                val totalMb = if (contentLength > 0) contentLength / (1024f * 1024f) else 0f
                 var totalBytesRead = 0L
-                var lastProgress = 0
+                var lastProgress = -1
 
                 connection.inputStream.use { input ->
                     apkFile.outputStream().use { output ->
@@ -286,11 +402,13 @@ object OtaUpdateManager {
                         while (input.read(buffer).also { bytesRead = it } != -1) {
                             output.write(buffer, 0, bytesRead)
                             totalBytesRead += bytesRead
-                            if (contentLength > 0) {
-                                val progress = ((totalBytesRead * 100) / contentLength).toInt()
-                                if (progress >= lastProgress + 5) {
-                                    lastProgress = progress
-                                    notifBuilder.setProgress(100, progress, false)
+                            val dlMb = totalBytesRead / (1024f * 1024f)
+                            val progress = if (contentLength > 0) ((totalBytesRead * 100) / contentLength).toInt().coerceIn(0, 100) else 0
+                            if (progress != lastProgress) {
+                                lastProgress = progress
+                                _downloadState.value = OtaDownloadState.Downloading(version, progress, dlMb, totalMb)
+                                if (progress % 5 == 0) {
+                                    notifBuilder.setProgress(100, progress, contentLength <= 0)
                                         .setContentText("Đã tải $progress%")
                                     try {
                                         notifManager.notify(NOTIFICATION_ID, notifBuilder.build())
@@ -304,53 +422,52 @@ object OtaUpdateManager {
 
                 notifManager.cancel(NOTIFICATION_ID)
 
-                // Kiểm tra kích thước và tính toàn vẹn của tệp APK
                 if (!apkFile.exists() || apkFile.length() < 1_000_000) {
-                    withContext(Dispatchers.Main) {
-                        Toast.makeText(appContext, "Tệp tải về chưa hoàn tất. Đang chuyển sang trình duyệt...", Toast.LENGTH_LONG).show()
-                        openInBrowser(appContext, downloadUrl)
-                    }
+                    _downloadState.value = OtaDownloadState.Error("Tệp tải về chưa hoàn tất")
                     return@launch
                 }
 
-                // Kiểm tra giải mã tệp APK bằng Android PackageManager để tránh lỗi "There was a problem parsing the package"
                 val archiveInfo = appContext.packageManager.getPackageArchiveInfo(apkFile.absolutePath, 0)
                 if (archiveInfo == null) {
-                    Log.e(TAG, "Corrupted APK file downloaded")
-                    withContext(Dispatchers.Main) {
-                        Toast.makeText(appContext, "Tệp APK bị hỏng hoặc không tương thích. Đang mở trình duyệt tải trực tiếp...", Toast.LENGTH_LONG).show()
-                        openInBrowser(appContext, downloadUrl)
-                    }
+                    _downloadState.value = OtaDownloadState.Error("Tệp APK bị hỏng hoặc không tương thích")
                     return@launch
                 }
 
-                // Tiến hành cài đặt: ưu tiên Shizuku trên Dispatchers.IO (streaming -S <size> tránh lỗi quyền /Android/data và tránh ANR)
-                if (ShizukuEngine.isShizukuAvailable() && ShizukuEngine.hasShizukuPermission()) {
-                    val size = apkFile.length()
-                    val (exitCode, output) = ShizukuEngine.execCommand("cat \"${apkFile.absolutePath}\" | pm install -r -S $size")
-                    if (exitCode == 0) {
-                        withContext(Dispatchers.Main) {
-                            Toast.makeText(appContext, "Đã cập nhật thành công qua Shizuku!", Toast.LENGTH_SHORT).show()
-                        }
-                        return@launch
-                    } else {
-                        Log.w(TAG, "Shizuku install failed: $output, falling back to standard installer")
-                    }
-                }
-
-                withContext(Dispatchers.Main) {
-                    installApkViaIntent(appContext, apkFile)
-                }
-
+                _downloadState.value = OtaDownloadState.ReadyToInstall(version, apkFile)
             } catch (e: Exception) {
                 Log.e(TAG, "Error in OTA download", e)
                 notifManager.cancel(NOTIFICATION_ID)
-                withContext(Dispatchers.Main) {
-                    Toast.makeText(appContext, "Lỗi tải cập nhật: ${e.message}. Đang mở trình duyệt...", Toast.LENGTH_LONG).show()
-                    openInBrowser(appContext, downloadUrl)
-                }
+                _downloadState.value = OtaDownloadState.Error(e.message ?: "Lỗi kết nối khi tải")
             }
         }
+    }
+
+    fun installDownloadedApk(context: Context, version: String, apkFile: File) {
+        val appContext = context.applicationContext
+        _downloadState.value = OtaDownloadState.Installing(version)
+        CoroutineScope(Dispatchers.IO).launch {
+            if (ShizukuEngine.isShizukuAvailable() && ShizukuEngine.hasShizukuPermission()) {
+                val size = apkFile.length()
+                val (exitCode, output) = ShizukuEngine.execCommand("cat \"${apkFile.absolutePath}\" | pm install -r -S $size")
+                if (exitCode == 0) {
+                    _downloadState.value = OtaDownloadState.Idle
+                    withContext(Dispatchers.Main) {
+                        Toast.makeText(appContext, "Đã cập nhật thành công qua Shizuku!", Toast.LENGTH_SHORT).show()
+                    }
+                    return@launch
+                } else {
+                    Log.w(TAG, "Shizuku install failed: $output, falling back to standard installer")
+                }
+            }
+            _downloadState.value = OtaDownloadState.ReadyToInstall(version, apkFile)
+            withContext(Dispatchers.Main) {
+                installApkViaIntent(appContext, apkFile)
+            }
+        }
+    }
+
+    fun startDownloadAndInstall(context: Context, downloadUrl: String) {
+        downloadApkOnly(context, latestCachedUpdate?.latestVersion ?: "", downloadUrl)
     }
 
     /**

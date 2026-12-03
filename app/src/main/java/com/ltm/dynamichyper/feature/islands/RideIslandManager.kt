@@ -173,13 +173,14 @@ object RideIslandManager {
     fun hideRideIsland(context: Context) {
         autoHideJob?.cancel()
         autoHideJob = null
+        IdleIslandManager.setBlockerStatic("ride", false)
         LiquidIslandStateBus.clear(LiquidIslandStateBus.IslandKind.RIDE)
         com.ltm.dynamichyper.core.IslandProbe.cancelTrack(RIDE_ISLAND_ID)
         com.ltm.dynamichyper.core.ShizukuEngine.clearPostedActiveId(RIDE_ISLAND_ID)
         try {
             NotificationManagerCompat.from(context).cancel(RIDE_ISLAND_ID)
         } catch (_: Throwable) {}
-        IdleIslandManager.reassertStatic()
+        IdleIslandManager.reassertStatic(force = true, delayMs = 150L)
     }
 
     private fun loadBrandBitmap(context: Context, pkg: String, brand: RideTrackerParser.RideBrand): Bitmap {

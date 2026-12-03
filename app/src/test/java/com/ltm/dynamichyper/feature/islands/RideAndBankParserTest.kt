@@ -76,4 +76,20 @@ class RideAndBankParserTest {
         )
         assertNull(promo)
     }
+
+    @Test
+    fun otaSummary_keepsConcisePlainBullets() {
+        val raw = """
+            ### DynamicHyper v2.8.1-beta
+            - **Sửa lỗi tắt đèn pin mất đảo**: Hồi phục ngay Đảo Chờ.
+            - **Giao diện OTA Kính Lỏng**: Hiện tiến trình tải %.
+            - Cài đặt ngay hoặc Cài đặt sau.
+            - Mục 4 ngắn gọn.
+            - Mục 5 bị cắt gọn.
+        """.trimIndent()
+        val lines = com.ltm.dynamichyper.core.OtaUpdateManager.summarizeChangelog(raw, maxLines = 4)
+        assertEquals(4, lines.size)
+        assertTrue(lines[0].contains("Sửa lỗi tắt đèn pin mất đảo"))
+        assertTrue(!lines[0].contains("**"))
+    }
 }
