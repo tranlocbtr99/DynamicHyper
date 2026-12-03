@@ -2,6 +2,7 @@ package com.ltm.dynamichyper.billing
 
 import com.google.gson.Gson
 import java.security.KeyFactory
+import java.security.Security
 import java.security.Signature
 import java.security.spec.X509EncodedKeySpec
 import java.util.Base64
@@ -40,14 +41,10 @@ object LicenseCryptoVerifier {
 
         return try {
             val pubBytes = Base64.getDecoder().decode(publicKeySpkiBase64.trim())
-            val keySpec = X509EncodedKeySpec(pubBytes)
-            val publicKey = KeyFactory.getInstance("Ed25519").generatePublic(keySpec)
-
             val sigBytes = Base64.getUrlDecoder().decode(sigB64)
-            val verifier = Signature.getInstance("Ed25519")
-            verifier.initVerify(publicKey)
-            verifier.update(payloadB64.toByteArray(Charsets.UTF_8))
-            if (!verifier.verify(sigBytes)) {
+            val msgBytes = payloadB64.toByteArray(Charsets.UTF_8)
+
+            if (!verifyEd25519Signature(pubBytes, msgBytes, sigBytes)) {
                 return VerifyResult.Invalid("Chữ ký Ed25519 không hợp lệ")
             }
 
@@ -78,5 +75,42 @@ object LicenseCryptoVerifier {
         } catch (t: Throwable) {
             VerifyResult.Invalid("Lỗi xác thực chữ ký: ${t.message}")
         }
+    }
+
+    /**
+     * Xác thực Ed25519 2 tầng:
+     * 1. Thử JCA provider không phải AndroidKeyStore (AndroidOpenSSL / Conscrypt / BC / SunEC).
+     * 2. Fallback sang Ed25519PureVerifier thuần Kotlin (RFC 8032) — đảm bảo chạy 100% trên mọi ROM HyperOS/Android.
+     */
+    private fun verifyEd25519Signature(
+        pubSpkiBytes: ByteArray,
+        msgBytes: ByteArray,
+        sigBytes: ByteArray
+    ): Boolean {
+        val preferredProviders = listOf("AndroidOpenSSL", "Conscrypt", "BC", "SunEC")
+        val candidateProviders = buildList {
+            preferredProviders.forEach { name ->
+                Security.getProvider(name)?.let { add(it) }
+            }
+            Security.getProviders()?.forEach { p ->
+                if (!p.name.contains("KeyStore", ignoreCase = true) && p !in this) {
+                    add(p)
+                }
+            }
+        }
+        val keySpec = X509EncodedKeySpec(pubSpkiBytes)
+        for (provider in candidateProviders) {
+            try {
+                val kf = KeyFactory.getInstance("Ed25519", provider)
+                val pubKey = kf.generatePublic(keySpec)
+                val sig = Signature.getInstance("Ed25519", provider)
+                sig.initVerify(pubKey)
+                sig.update(msgBytes)
+                return sig.verify(sigBytes)
+            } catch (_: Throwable) {
+                // Provider không hỗ trợ Ed25519 -> thử provider kế tiếp
+            }
+        }
+        return Ed25519PureVerifier.verifySpki(pubSpkiBytes, msgBytes, sigBytes)
     }
 }

@@ -47,9 +47,23 @@ object BillingApiClient {
         }
     }
 
+    /**
+     * Chuẩn hóa mã License Key khi người dùng copy-paste từ Zalo/Messenger:
+     * xóa khoảng trắng/ký tự ẩn, chuyển dấu gạch dài (– — _) thành '-', viết hoa.
+     */
+    fun normalizeLicenseKey(raw: String): String {
+        return raw
+            .replace(Regex("[\\u200B-\\u200D\\uFEFF\\s]+"), "")
+            .replace('–', '-')
+            .replace('—', '-')
+            .replace('_', '-')
+            .uppercase()
+    }
+
     suspend fun activateKey(licenseKey: String, deviceHash: String): Result<TokenResponse> = withContext(Dispatchers.IO) {
         runCatching {
-            val body = gson.toJson(mapOf("licenseKey" to licenseKey.trim(), "deviceHash" to deviceHash))
+            val cleanKey = normalizeLicenseKey(licenseKey)
+            val body = gson.toJson(mapOf("licenseKey" to cleanKey, "deviceHash" to deviceHash))
             val raw = request("POST", "${baseUrl()}/v1/license/activate", body)
             gson.fromJson(raw, TokenResponse::class.java) ?: TokenResponse(error = "Phản hồi rỗng")
         }
@@ -82,6 +96,12 @@ object BillingApiClient {
             val code = conn.responseCode
             val stream = if (code in 200..299) conn.inputStream else (conn.errorStream ?: conn.inputStream)
             return stream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+        } catch (e: java.net.UnknownHostException) {
+            throw IllegalStateException("Không thể kết nối máy chủ. Kiểm tra lại Wi-Fi / 4G rồi thử lại.", e)
+        } catch (e: java.net.SocketTimeoutException) {
+            throw IllegalStateException("Kết nối máy chủ quá thời gian chờ. Vui lòng thử lại.", e)
+        } catch (e: java.net.ConnectException) {
+            throw IllegalStateException("Không kết nối được tới máy chủ bản quyền. Vui lòng thử lại sau.", e)
         } finally {
             conn.disconnect()
         }

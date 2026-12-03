@@ -432,9 +432,20 @@ fun PaywallDialog(
                             Spacer(modifier = Modifier.height(6.dp))
                             OutlinedTextField(
                                 value = manualKeyInput,
-                                onValueChange = { manualKeyInput = it.uppercase() },
+                                onValueChange = { manualKeyInput = BillingApiClient.normalizeLicenseKey(it) },
                                 placeholder = { Text("DH-XXXX-XXXX-XXXX", color = TextSecondary) },
                                 singleLine = true,
+                                trailingIcon = {
+                                    IconButton(onClick = {
+                                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                        val clipText = cm?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
+                                        if (clipText.isNotBlank()) {
+                                            manualKeyInput = BillingApiClient.normalizeLicenseKey(clipText)
+                                        }
+                                    }) {
+                                        Icon(Icons.Default.ContentPaste, contentDescription = "Dán mã", tint = OceanGlowCyan)
+                                    }
+                                },
                                 modifier = Modifier.fillMaxWidth(),
                                 colors = OutlinedTextFieldDefaults.colors(
                                     focusedTextColor = Color.White,
@@ -452,7 +463,8 @@ fun PaywallDialog(
                                 modifier = Modifier.fillMaxWidth(),
                                 onClick = {
                                     if (isLoading) return@LiquidActionPill
-                                    val key = manualKeyInput.trim()
+                                    val key = BillingApiClient.normalizeLicenseKey(manualKeyInput)
+                                    manualKeyInput = key
                                     if (key.length < 8) {
                                         errorMsg = "Vui lòng nhập mã License Key hợp lệ (dạng DH-XXXX-XXXX-XXXX)"
                                         return@LiquidActionPill
