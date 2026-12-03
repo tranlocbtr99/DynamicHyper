@@ -365,6 +365,7 @@ export default {
           id?: number | string;
           transferType?: string;
           transferAmount?: number;
+          accountNumber?: string;
           content?: string;
           description?: string;
           referenceCode?: string;
@@ -372,6 +373,13 @@ export default {
 
         if (payload.transferType && payload.transferType !== "in") {
           return json({ success: true, ignored: "outgoing" });
+        }
+
+        // Chỉ chấp nhận giao dịch vào đúng số tài khoản ngân hàng nhận thanh toán PRO
+        const expectedAcc = (env.BANK_ACCOUNT || "079079189999").trim();
+        const receivedAcc = (payload.accountNumber || "").trim();
+        if (receivedAcc && expectedAcc && receivedAcc !== expectedAcc) {
+          return json({ success: true, ignored: "wrong_account" });
         }
 
         const rawText = `${payload.content || ""} ${payload.description || ""}`;
@@ -383,6 +391,21 @@ export default {
 
         const orderCode = match[0];
         const amount = Number(payload.transferAmount || 0);
+        const now = Date.now();
+        const txId = String(payload.referenceCode || payload.id || orderCode).trim();
+
+        // Chống tái sử dụng 1 mã giao dịch ngân hàng để thanh toán nhiều đơn khác nhau
+        if (txId && txId !== orderCode) {
+          const dupTx = await env.DB.prepare(
+            "SELECT order_code FROM orders WHERE gateway_tx_id = ?"
+          )
+            .bind(txId)
+            .first<{ order_code: string }>();
+          if (dupTx) {
+            return json({ success: true, ignored: "duplicate_gateway_tx" });
+          }
+        }
+
         const order = await env.DB.prepare(
           "SELECT * FROM orders WHERE order_code = ?"
         )
@@ -393,21 +416,24 @@ export default {
             plan_type: PlanCode;
             amount_vnd: number;
             status: string;
+            created_at: number;
           }>();
 
-        if (!order || order.status !== "PENDING") {
+        // Cho phép chốt cả đơn EXPIRED trong vòng 24 giờ để khách chuyển trễ vài giây sau phút 15 không bị mất tiền oan
+        const canAcceptStatus =
+          order?.status === "PENDING" ||
+          (order?.status === "EXPIRED" && now - order.created_at <= DAY_MS);
+        if (!order || !canAcceptStatus) {
           return json({ success: true, ignored: "already_processed_or_missing" });
         }
         if (amount < order.amount_vnd) {
           return json({ success: true, ignored: "insufficient_amount" });
         }
 
-        const now = Date.now();
-        const txId = String(payload.referenceCode || payload.id || orderCode);
         // Khóa nguyên tử (atomic claim) chống SePay gửi 2 webhook song song sinh 2 key
         const claim = await env.DB.prepare(
           `UPDATE orders SET status = 'PAID', gateway_tx_id = ?, paid_at = ?
-           WHERE order_code = ? AND status = 'PENDING'`
+           WHERE order_code = ? AND status IN ('PENDING', 'EXPIRED')`
         )
           .bind(txId, now, orderCode)
           .run();

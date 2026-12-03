@@ -139,21 +139,36 @@ export const ADMIN_HTML = `<!DOCTYPE html>
     catch (e) { alert(e.message); }
   }
 
+  function esc(str) {
+    return String(str ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
   async function loadKeys() {
     const data = await api('/v1/admin/keys');
     const tb = document.getElementById('keysBody');
-    tb.innerHTML = (data.keys || []).map(k => \`
+    tb.innerHTML = (data.keys || []).map(k => {
+      const safeKey = esc(k.license_key);
+      const safePlan = esc(k.plan_type);
+      const safeNote = esc(k.note || '—');
+      const safeStatus = esc(k.status);
+      return \`
       <tr>
-        <td class="mono">\${k.license_key}</td>
-        <td>\${k.plan_type}</td>
-        <td>\${k.active_devices}/\${k.max_devices}</td>
-        <td>\${k.note || '—'}</td>
-        <td><span class="badge \${k.status === 'ACTIVE' ? 'b-active' : 'b-revoked'}">\${k.status}</span></td>
+        <td class="mono">\${safeKey}</td>
+        <td>\${safePlan}</td>
+        <td>\${Number(k.active_devices) || 0}/\${Number(k.max_devices) || 1}</td>
+        <td>\${safeNote}</td>
+        <td><span class="badge \${k.status === 'ACTIVE' ? 'b-active' : 'b-revoked'}">\${safeStatus}</span></td>
         <td class="row" style="gap:6px">
-          <button class="warn" onclick="unbindKey('\${k.license_key}')">Gỡ máy</button>
-          \${k.status === 'ACTIVE' ? \`<button class="danger" onclick="revokeKey('\${k.license_key}')">Thu hồi</button>\` : ''}
+          <button class="warn" onclick="unbindKey('\${safeKey}')">Gỡ máy</button>
+          \${k.status === 'ACTIVE' ? \`<button class="danger" onclick="revokeKey('\${safeKey}')">Thu hồi</button>\` : ''}
         </td>
-      </tr>\`).join('');
+      </tr>\`;
+    }).join('');
   }
 </script>
 </body>
