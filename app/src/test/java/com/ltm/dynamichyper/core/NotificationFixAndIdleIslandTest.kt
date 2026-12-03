@@ -155,5 +155,20 @@ class NotificationFixAndIdleIslandTest {
         assertTrue(IdleIslandManager.isProAnimatedStyle("clock_alarm"))
         assertFalse(IdleIslandManager.isProAnimatedStyle("minimal"))
         assertFalse(IdleIslandManager.isProAnimatedStyle("green_dot"))
+
+        assertTrue(
+            DynamicNotificationService.matchesChatHeadServiceStatus(
+                title = "Bong bóng chat đang bật",
+                text = "",
+                channelId = "messenger_orca_900_chathead_active@5882f4fe"
+            )
+        )
+        assertFalse(
+            DynamicNotificationService.matchesChatHeadServiceStatus(
+                title = "Nguyễn Duy Thắng",
+                text = "Alo chiều đi cafe không?",
+                channelId = "messenger_orca_750_messaging"
+            )
+        )
     }
 }

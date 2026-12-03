@@ -542,9 +542,11 @@ class DynamicNotificationService : NotificationListenerService() {
         val isAlarm = isAlarmNotification(sbn)
         val progressPercent = extractProgressPercent(extras)
 
-        // Lọc thông báo hệ thống chạy ngầm & dịch vụ ongoing không phải nhạc/báo thức/tiến trình tải
+        // Lọc thông báo hệ thống chạy ngầm & dịch vụ ongoing / foreground service không phải nhạc/báo thức/tiến trình tải
         if (sbn.packageName in IGNORED_SYSTEM_PACKAGES) return
-        if (sbn.isOngoing && !isMedia && !isAlarm && progressPercent == null) return
+        val isForegroundServiceStatus = (notif.flags and Notification.FLAG_FOREGROUND_SERVICE) != 0 ||
+            notif.category == Notification.CATEGORY_SERVICE
+        if ((sbn.isOngoing || isForegroundServiceStatus) && !isMedia && !isAlarm && progressPercent == null) return
 
         val disabledApps = prefs.disabledPackages.first()
         if (!prefs.isPackageAllowed(sbn.packageName, disabledApps)) return
@@ -895,17 +897,23 @@ class DynamicNotificationService : NotificationListenerService() {
     }
 
     /**
-     * Kiểm tra xem thông báo có phải là thông báo dịch vụ trạng thái "Bong bóng chat đang hoạt động"
-     * (không phải nội dung tin nhắn thật) hay không.
+     * Kiểm tra xem thông báo có phải là thông báo dịch vụ trạng thái "Bong bóng chat đang bật / đang hoạt động"
+     * (không phải nội dung tin nhắn thật) hay không — chặn 4 tầng (channelId, cụm từ, CATEGORY_SERVICE, FLAG_FOREGROUND_SERVICE).
      */
     private fun isChatHeadServiceStatusNotification(sbn: StatusBarNotification, title: String, text: String): Boolean {
-        val combined = "$title $text".lowercase()
-        if (CHAT_BUBBLE_STATUS_PHRASES.any { combined.contains(it) }) {
+        val notif = sbn.notification
+        val channelId = try { notif?.channelId } catch (_: Throwable) { null }
+        if (matchesChatHeadServiceStatus(title, text, channelId)) {
             return true
         }
-        // Messenger id=10000 khi là ongoing service notification cho Chat Heads
-        if (sbn.packageName == "com.facebook.orca" && sbn.id == 10000 && sbn.isOngoing) {
-            return true
+        if (sbn.packageName == "com.facebook.orca") {
+            val isServiceFlag = notif != null && (
+                notif.category == Notification.CATEGORY_SERVICE ||
+                    (notif.flags and Notification.FLAG_FOREGROUND_SERVICE) != 0
+                )
+            if (isServiceFlag || (sbn.id == 10000 && sbn.isOngoing)) {
+                return true
+            }
         }
         return false
     }
@@ -1170,12 +1178,32 @@ class DynamicNotificationService : NotificationListenerService() {
             "tiktok", "netflix", "vlc", "mxtech", "bilibili", "video", "player"
         )
         private val CHAT_BUBBLE_STATUS_PHRASES = listOf(
+            "bong bóng chat đang bật",
             "bong bóng chat đang hoạt động",
+            "bong bóng đang bật",
             "chat heads active",
             "chat head active",
+            "chat heads are active",
+            "chat head is active",
             "bubbles are active",
             "đang hiển thị trên các ứng dụng khác",
             "nhấn để quản lý bong bóng"
         )
+
+        private val CHAT_BUBBLE_CHANNEL_KEYWORDS = listOf(
+            "chathead",
+            "chat_head",
+            "bubble_active",
+            "bubble_service"
+        )
+
+        internal fun matchesChatHeadServiceStatus(title: String, text: String, channelId: String?): Boolean {
+            val ch = channelId?.lowercase().orEmpty()
+            if (ch.isNotEmpty() && CHAT_BUBBLE_CHANNEL_KEYWORDS.any { ch.contains(it) }) {
+                return true
+            }
+            val combined = "$title $text".lowercase()
+            return CHAT_BUBBLE_STATUS_PHRASES.any { combined.contains(it) }
+        }
     }
 }
