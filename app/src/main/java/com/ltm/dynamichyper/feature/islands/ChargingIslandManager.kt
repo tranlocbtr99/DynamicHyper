@@ -54,6 +54,8 @@ class ChargingIslandManager(
     private var isChargingIslandShowing = false
     private var lastMilestonePercent = -1
     private var autoCollapseJob: Job? = null
+    private var receiverRegistered = false
+    private var prefJob: Job? = null
 
     enum class ChargingTier(
         val tierName: String,
@@ -158,6 +160,7 @@ class ChargingIslandManager(
     }
 
     fun startListening() {
+        if (receiverRegistered) return
         // Đảm bảo không còn kẹt blocker "charging" từ phiên cũ
         IdleIslandManager.setBlockerStatic("charging", false)
         val filter = IntentFilter().apply {
@@ -167,6 +170,7 @@ class ChargingIslandManager(
         }
         try {
             val sticky = context.registerReceiver(batteryReceiver, filter)
+            receiverRegistered = true
             val plugged = sticky?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0
             isPluggedIn = plugged > 0
             if (isPluggedIn) {
@@ -176,7 +180,8 @@ class ChargingIslandManager(
             Log.e(TAG, "Register battery receiver failed: ${e.message}")
         }
 
-        scope.launch {
+        prefJob?.cancel()
+        prefJob = scope.launch {
             prefs.isChargingIslandEnabled.collect { enabled ->
                 if (!enabled && isChargingIslandShowing) {
                     collapseToAppropriateState()
@@ -186,9 +191,14 @@ class ChargingIslandManager(
     }
 
     fun stopListening() {
-        try {
-            context.unregisterReceiver(batteryReceiver)
-        } catch (_: Exception) {}
+        prefJob?.cancel()
+        prefJob = null
+        if (receiverRegistered) {
+            try {
+                context.unregisterReceiver(batteryReceiver)
+            } catch (_: Exception) {}
+            receiverRegistered = false
+        }
         collapseToAppropriateState()
     }
 

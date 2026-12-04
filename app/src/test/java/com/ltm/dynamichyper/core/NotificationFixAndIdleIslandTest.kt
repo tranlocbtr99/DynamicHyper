@@ -190,4 +190,47 @@ class NotificationFixAndIdleIslandTest {
             com.ltm.dynamichyper.feature.islands.NavigationIslandManager.extractEtaText("12 phút (4,2 km) · 09:05", "")
         )
     }
+
+    @Test
+    fun islandOnlyShade_hidesBridgeCardButKeepsOriginalVisible() {
+        // Bật chế độ "chỉ hiện thông báo gốc": thẻ cầu nối DynamicHyper luôn bị ẩn
+        // khỏi Trung tâm thông báo, bất kể thông báo gốc có bị hủy hay là báo thức.
+        assertFalse(
+            com.ltm.dynamichyper.service.NotificationPayloadBuilder.shouldShowBridgeInShade(
+                islandOnlyShade = true,
+                willCancelOriginal = true,
+                isAlarm = false
+            )
+        )
+        assertFalse(
+            com.ltm.dynamichyper.service.NotificationPayloadBuilder.shouldShowBridgeInShade(
+                islandOnlyShade = true,
+                willCancelOriginal = false,
+                isAlarm = true
+            )
+        )
+
+        // Chế độ cũ: chỉ hiện thẻ cầu nối khi thông báo gốc bị ẩn hoặc là báo thức.
+        assertTrue(
+            com.ltm.dynamichyper.service.NotificationPayloadBuilder.shouldShowBridgeInShade(
+                islandOnlyShade = false,
+                willCancelOriginal = true,
+                isAlarm = false
+            )
+        )
+        assertTrue(
+            com.ltm.dynamichyper.service.NotificationPayloadBuilder.shouldShowBridgeInShade(
+                islandOnlyShade = false,
+                willCancelOriginal = false,
+                isAlarm = true
+            )
+        )
+        assertFalse(
+            com.ltm.dynamichyper.service.NotificationPayloadBuilder.shouldShowBridgeInShade(
+                islandOnlyShade = false,
+                willCancelOriginal = false,
+                isAlarm = false
+            )
+        )
+    }
 }

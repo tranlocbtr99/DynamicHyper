@@ -142,6 +142,19 @@ class MainActivity : ComponentActivity() {
                     IdleIslandManager.showIdleIsland(this@MainActivity, width, style)
                 }
             } catch (_: Exception) {}
+
+            // Áp dụng lại chính sách chặn cuộc gọi bung toàn màn hình (chỉ khi có PRO).
+            try {
+                if (ShizukuEngine.hasShizukuPermission()) {
+                    val shouldBlock = prefs.isBlockFullscreenCall.first() &&
+                        com.ltm.dynamichyper.billing.LicenseManager.hasAccess(
+                            com.ltm.dynamichyper.billing.ProFeature.ADVANCED_ISLANDS
+                        )
+                    kotlinx.coroutines.withContext(Dispatchers.IO) {
+                        ShizukuEngine.blockAllFullScreenCalls(shouldBlock)
+                    }
+                }
+            } catch (_: Throwable) {}
         }
     }
 

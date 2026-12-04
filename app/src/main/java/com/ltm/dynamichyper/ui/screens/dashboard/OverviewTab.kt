@@ -94,6 +94,7 @@ internal fun OverviewTabScreen(
     val isNotificationGradientGlow by prefs.isNotificationGradientGlow.collectAsState(initial = true)
     val isPersistentNotificationIsland by prefs.isPersistentNotificationIsland.collectAsState(initial = true)
     val isHideOriginalNotification by prefs.isHideOriginalNotification.collectAsState(initial = true)
+    val isIslandOnlyShade by prefs.isIslandOnlyShade.collectAsState(initial = true)
     val isSuppressChatBubble by prefs.isSuppressChatBubble.collectAsState(initial = true)
     val isIslandSoundEnabled by prefs.isIslandSoundEnabled.collectAsState(initial = true)
     val devicePreset by prefs.devicePreset.collectAsState(initial = "redmi_k")
@@ -1014,6 +1015,22 @@ internal fun OverviewTabScreen(
             )
             Spacer(modifier = Modifier.height(10.dp))
 
+            // Chế độ "Chỉ hiện thông báo gốc": thông báo app hiện trên cả Trung tâm thông báo
+            // và Đảo, còn thẻ cầu nối của DynamicHyper bị ẩn khỏi Trung tâm thông báo.
+            GlassSettingItem(
+                title = "Chỉ Hiện Thông Báo Gốc (Ẩn Thẻ DynamicHyper)",
+                subtitle = "Bật: thông báo của Zalo/Messenger/TikTok… vẫn hiện đầy đủ trên Trung tâm thông báo và vẫn bung lên Đảo; thẻ riêng do DynamicHyper tạo bị ẩn khỏi Trung tâm thông báo. Tắt: hành vi cũ (ẩn thông báo gốc khi lên Đảo).",
+                checked = isIslandOnlyShade,
+                onCheckedChange = { checked ->
+                    scope.launch {
+                        prefs.setIslandOnlyShade(checked)
+                    }
+                }
+            )
+
+            Spacer(modifier = Modifier.height(10.dp))
+            HorizontalDivider(color = GlassBorderSubtle)
+
             GlassSettingItem(
                 title = "Hiệu Ứng Gradient Thông Báo",
                 subtitle = "Vòng phát quang gradient neon & màu thương hiệu tự động theo từng ứng dụng khi thông báo bung ra.",
@@ -1039,34 +1056,36 @@ internal fun OverviewTabScreen(
                 }
             )
 
-            Spacer(modifier = Modifier.height(10.dp))
-            HorizontalDivider(color = GlassBorderSubtle)
-
-            GlassSettingItem(
-                title = "Ẩn Thông Báo Gốc Khi Lên Đảo",
-                subtitle = "Tự động ẩn thông báo tin nhắn gốc trên trung tâm thông báo khi đang mở khóa để tránh trùng lặp 2 thẻ (luôn giữ thẻ gốc khi khóa màn hình).",
-                checked = isHideOriginalNotification,
-                onCheckedChange = { checked ->
-                    scope.launch {
-                        prefs.setHideOriginalNotification(checked)
-                    }
-                }
-            )
-
-            if (isHideOriginalNotification) {
+            if (!isIslandOnlyShade) {
                 Spacer(modifier = Modifier.height(10.dp))
                 HorizontalDivider(color = GlassBorderSubtle)
 
                 GlassSettingItem(
-                    title = "Giữ Âm Thanh & Rung Thông Báo Gốc",
-                    subtitle = "Cho phép Zalo, Messenger và các ứng dụng phát trọn vẹn tiếng chuông & nhịp rung (1.2s) trước khi tự động ẩn thông báo gốc (Không ảnh hưởng nhạc chuông cuộc gọi).",
-                    checked = isIslandSoundEnabled,
+                    title = "Ẩn Thông Báo Gốc Khi Lên Đảo",
+                    subtitle = "Tự động ẩn thông báo tin nhắn gốc trên trung tâm thông báo khi đang mở khóa để tránh trùng lặp 2 thẻ (luôn giữ thẻ gốc khi khóa màn hình).",
+                    checked = isHideOriginalNotification,
                     onCheckedChange = { checked ->
                         scope.launch {
-                            prefs.setIslandSoundEnabled(checked)
+                            prefs.setHideOriginalNotification(checked)
                         }
                     }
                 )
+
+                if (isHideOriginalNotification) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    HorizontalDivider(color = GlassBorderSubtle)
+
+                    GlassSettingItem(
+                        title = "Giữ Âm Thanh & Rung Thông Báo Gốc",
+                        subtitle = "Cho phép Zalo, Messenger và các ứng dụng phát trọn vẹn tiếng chuông & nhịp rung (1.2s) trước khi tự động ẩn thông báo gốc (Không ảnh hưởng nhạc chuông cuộc gọi).",
+                        checked = isIslandSoundEnabled,
+                        onCheckedChange = { checked ->
+                            scope.launch {
+                                prefs.setIslandSoundEnabled(checked)
+                            }
+                        }
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.height(10.dp))

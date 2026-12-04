@@ -56,6 +56,7 @@ class BluetoothIslandManager(
     private var lastShownDeviceKey = ""
     private var lastShownTimestamp = 0L
     private var autoCollapseJob: Job? = null
+    private var registered = false
 
     private val btReceiver = object : BroadcastReceiver() {
         override fun onReceive(c: Context?, intent: Intent?) {
@@ -89,6 +90,7 @@ class BluetoothIslandManager(
     }
 
     fun startListening() {
+        if (registered) return
         LiquidIslandStateBus.clear(LiquidIslandStateBus.IslandKind.BLUETOOTH)
         IdleIslandManager.setBlockerStatic("bluetooth", false)
         IslandTapInterceptor.sync(context)
@@ -101,15 +103,19 @@ class BluetoothIslandManager(
         }
         try {
             context.registerReceiver(btReceiver, filter)
+            registered = true
         } catch (e: Exception) {
             Log.e(TAG, "Register btReceiver failed: ${e.message}")
         }
     }
 
     fun stopListening() {
-        try {
-            context.unregisterReceiver(btReceiver)
-        } catch (_: Exception) {}
+        if (registered) {
+            try {
+                context.unregisterReceiver(btReceiver)
+            } catch (_: Exception) {}
+            registered = false
+        }
         collapseToAppropriateState()
     }
 

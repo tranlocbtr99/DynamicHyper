@@ -27,6 +27,20 @@ object NotificationPayloadBuilder {
     private val moneyRegex = Regex("([+-])\\s?(\\d{1,3}(?:[.,]\\d{3})+)\\s?(?:đ|₫|vnd|vnđ)", RegexOption.IGNORE_CASE)
     private val etaMinuteRegex = Regex("(\\d{1,2})\\s?(?:phút|min|p)\\b", RegexOption.IGNORE_CASE)
 
+    /**
+     * Quyết định thẻ cầu nối do DynamicHyper tạo có hiện trên Trung tâm thông báo hay không.
+     *
+     * - Chế độ "chỉ hiện thông báo gốc" ([islandOnlyShade] = true): luôn ẩn thẻ cầu nối,
+     *   vì thông báo gốc của app được giữ nguyên và đã hiển thị sẵn trên Trung tâm thông báo.
+     *   Đảo vẫn nhận nội dung bình thường qua `miui.focus` dù `isShowNotification=false`.
+     * - Chế độ cũ: chỉ hiện thẻ cầu nối khi thông báo gốc bị ẩn (hoặc là báo thức).
+     */
+    fun shouldShowBridgeInShade(
+        islandOnlyShade: Boolean,
+        willCancelOriginal: Boolean,
+        isAlarm: Boolean
+    ): Boolean = if (islandOnlyShade) false else (willCancelOriginal || isAlarm)
+
     fun buildAppFocusNotification(
         context: Context,
         sbn: StatusBarNotification,

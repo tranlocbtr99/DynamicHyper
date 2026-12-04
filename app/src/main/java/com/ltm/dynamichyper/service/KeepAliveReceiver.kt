@@ -55,6 +55,11 @@ class KeepAliveReceiver : BroadcastReceiver() {
                     }
                     if (ShizukuEngine.hasShizukuPermission()) {
                         NotificationFixEngine.applyAllSaved(context.applicationContext, prefs)
+                        val shouldBlock = prefs.isBlockFullscreenCall.first() &&
+                            com.ltm.dynamichyper.billing.LicenseManager.hasAccess(
+                                com.ltm.dynamichyper.billing.ProFeature.ADVANCED_ISLANDS
+                            )
+                        ShizukuEngine.blockAllFullScreenCalls(shouldBlock)
                     }
                 }
             } catch (_: Throwable) {

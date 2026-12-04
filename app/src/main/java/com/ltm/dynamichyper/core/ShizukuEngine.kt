@@ -513,6 +513,14 @@ object ShizukuEngine {
      * Bật / Tắt chặn màn hình bung toàn màn hình khi cuộc gọi đến
      */
     fun setFullScreenCallBlocked(packageName: String, blocked: Boolean): Boolean {
+        // Chặn full-screen call là tính năng PRO — không có license thì không được thực thi.
+        if (blocked && !com.ltm.dynamichyper.billing.LicenseManager.hasAccess(
+                com.ltm.dynamichyper.billing.ProFeature.ADVANCED_ISLANDS
+            )
+        ) {
+            Log.w(TAG, "Từ chối bật chặn full-screen call: chưa có PRO")
+            return false
+        }
         val mode = if (blocked) "ignore" else "allow"
         val (code, _) = execCommand("cmd appops set $packageName USE_FULL_SCREEN_INTENT $mode")
         return code == 0

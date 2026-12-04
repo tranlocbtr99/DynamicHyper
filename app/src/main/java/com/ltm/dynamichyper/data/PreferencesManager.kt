@@ -47,6 +47,9 @@ class PreferencesManager(private val context: Context) {
         val KEY_CALL_ISLAND_ENABLED = booleanPreferencesKey("call_island_enabled")
         val KEY_BLOCK_FULLSCREEN_CALL = booleanPreferencesKey("block_fullscreen_call")
         val KEY_HIDE_ORIGINAL_NOTIFICATION = booleanPreferencesKey("hide_original_notification_v2")
+        // Island-only-shade: ẩn thẻ cầu nối DynamicHyper khỏi Trung tâm thông báo,
+        // giữ nguyên thông báo gốc của app và vẫn đẩy nội dung lên Đảo.
+        val KEY_ISLAND_ONLY_SHADE = booleanPreferencesKey("island_only_shade")
         val KEY_SUPPRESS_CHAT_BUBBLE = booleanPreferencesKey("suppress_chat_bubble")
         val KEY_ISLAND_SOUND_ENABLED = booleanPreferencesKey("island_sound_enabled")
         val KEY_LAST_SEEN_CHANGELOG_VERSION = stringPreferencesKey("last_seen_changelog_version")
@@ -70,11 +73,15 @@ class PreferencesManager(private val context: Context) {
         val KEY_LIQUID_NOTIFICATION_STYLE = booleanPreferencesKey("liquid_notification_style")
         val KEY_ANIMATED_IDLE_EXPAND = booleanPreferencesKey("animated_idle_expand")
         val KEY_NAV_MINIMAP_ENABLED = booleanPreferencesKey("nav_minimap_enabled")
+        val KEY_NAV_ISLAND_ENABLED = booleanPreferencesKey("nav_island_enabled")
         val KEY_RIDE_ISLAND_ENABLED = booleanPreferencesKey("ride_island_enabled")
         val KEY_BANK_ISLAND_ENABLED = booleanPreferencesKey("bank_island_enabled")
         val KEY_MASK_BANK_BALANCE = booleanPreferencesKey("mask_bank_balance")
         val KEY_TORCH_ISLAND_ENABLED = booleanPreferencesKey("torch_island_enabled")
         val KEY_BATTERY_GUARD_ENABLED = booleanPreferencesKey("battery_guard_enabled")
+
+        // Thông báo một lần cho người dùng bị mất PRO sau bản vá bảo mật
+        val KEY_SECURITY_REGRANT_NOTICE_SHOWN = booleanPreferencesKey("security_pro_regrant_notice_shown")
 
         // DynamicHyper PRO Billing & Ed25519 Signed License
         val KEY_LICENSE_TOKEN = stringPreferencesKey("license_signed_token")
@@ -100,11 +107,14 @@ class PreferencesManager(private val context: Context) {
     val isLiquidNotificationStyle: Flow<Boolean> = context.dataStore.data.map { it[KEY_LIQUID_NOTIFICATION_STYLE] ?: true }
     val isAnimatedIdleExpandEnabled: Flow<Boolean> = context.dataStore.data.map { it[KEY_ANIMATED_IDLE_EXPAND] ?: true }
     val isNavMiniMapEnabled: Flow<Boolean> = context.dataStore.data.map { it[KEY_NAV_MINIMAP_ENABLED] ?: true }
+    val isNavIslandEnabled: Flow<Boolean> = context.dataStore.data.map { it[KEY_NAV_ISLAND_ENABLED] ?: true }
     val isRideIslandEnabled: Flow<Boolean> = context.dataStore.data.map { it[KEY_RIDE_ISLAND_ENABLED] ?: true }
     val isBankIslandEnabled: Flow<Boolean> = context.dataStore.data.map { it[KEY_BANK_ISLAND_ENABLED] ?: true }
     val isMaskBankBalance: Flow<Boolean> = context.dataStore.data.map { it[KEY_MASK_BANK_BALANCE] ?: true }
     val isTorchIslandEnabled: Flow<Boolean> = context.dataStore.data.map { it[KEY_TORCH_ISLAND_ENABLED] ?: true }
     val isBatteryGuardEnabled: Flow<Boolean> = context.dataStore.data.map { it[KEY_BATTERY_GUARD_ENABLED] ?: true }
+    val isSecurityRegrantNoticeShown: Flow<Boolean> =
+        context.dataStore.data.map { it[KEY_SECURITY_REGRANT_NOTICE_SHOWN] ?: false }
 
     val licenseToken: Flow<String> = context.dataStore.data.map { it[KEY_LICENSE_TOKEN] ?: "" }
     val lastTrustedTime: Flow<Long> = context.dataStore.data.map { it[KEY_LAST_TRUSTED_TIME] ?: 0L }
@@ -150,6 +160,14 @@ class PreferencesManager(private val context: Context) {
 
     suspend fun setBatteryGuardEnabled(enabled: Boolean) {
         context.dataStore.edit { it[KEY_BATTERY_GUARD_ENABLED] = enabled }
+    }
+
+    suspend fun setNavIslandEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[KEY_NAV_ISLAND_ENABLED] = enabled }
+    }
+
+    suspend fun setSecurityRegrantNoticeShown(shown: Boolean) {
+        context.dataStore.edit { it[KEY_SECURITY_REGRANT_NOTICE_SHOWN] = shown }
     }
 
     suspend fun setNotifFixCoreGmsEnabled(enabled: Boolean) {
@@ -240,12 +258,19 @@ class PreferencesManager(private val context: Context) {
     val isCallIslandEnabled: Flow<Boolean> = context.dataStore.data.map { it[KEY_CALL_ISLAND_ENABLED] ?: true }
     val isBlockFullscreenCall: Flow<Boolean> = context.dataStore.data.map { it[KEY_BLOCK_FULLSCREEN_CALL] ?: true }
     val isHideOriginalNotification: Flow<Boolean> = context.dataStore.data.map { it[KEY_HIDE_ORIGINAL_NOTIFICATION] ?: true }
+    // Mặc định BẬT: thông báo app hiện trên cả Trung tâm thông báo và Đảo,
+    // còn thẻ riêng của DynamicHyper bị ẩn khỏi Trung tâm thông báo.
+    val isIslandOnlyShade: Flow<Boolean> = context.dataStore.data.map { it[KEY_ISLAND_ONLY_SHADE] ?: true }
     val isSuppressChatBubble: Flow<Boolean> = context.dataStore.data.map { it[KEY_SUPPRESS_CHAT_BUBBLE] ?: true }
     val isIslandSoundEnabled: Flow<Boolean> = context.dataStore.data.map { it[KEY_ISLAND_SOUND_ENABLED] ?: true }
     val lastSeenChangelogVersion: Flow<String> = context.dataStore.data.map { it[KEY_LAST_SEEN_CHANGELOG_VERSION] ?: "" }
 
     suspend fun setHideOriginalNotification(enabled: Boolean) {
         context.dataStore.edit { it[KEY_HIDE_ORIGINAL_NOTIFICATION] = enabled }
+    }
+
+    suspend fun setIslandOnlyShade(enabled: Boolean) {
+        context.dataStore.edit { it[KEY_ISLAND_ONLY_SHADE] = enabled }
     }
 
     suspend fun setSuppressChatBubble(enabled: Boolean) {

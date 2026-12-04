@@ -133,6 +133,16 @@ class KeepAliveService : Service() {
             .build()
     }
 
+    private fun isKeepAliveNotificationPresent(): Boolean {
+        return try {
+            val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            manager.activeNotifications.any { it.id == NOTIFICATION_ID && it.packageName == packageName }
+        } catch (_: Throwable) {
+            // Nếu không đọc được trạng thái, coi như còn để tránh đăng lại liên tục.
+            true
+        }
+    }
+
     private fun rebindListener() {
         try {
             NotificationListenerService.requestRebind(
@@ -152,6 +162,12 @@ class KeepAliveService : Service() {
                 if (pm != null && !pm.isInteractive) continue
                 if (!com.ltm.dynamichyper.core.ListenerWatchdog.isListenerConnected) {
                     rebindListener()
+                }
+                // Nếu thẻ giữ nền bị người dùng/hệ thống gỡ khỏi Trung tâm thông báo,
+                // đăng lại để foreground service không bị mất thông báo 24/7.
+                if (!isKeepAliveNotificationPresent()) {
+                    foregroundStarted = false
+                    startForegroundCompat()
                 }
                 if (!com.ltm.dynamichyper.feature.islands.IdleIslandManager.shouldSuppressIdle()) {
                     val mgr = com.ltm.dynamichyper.feature.islands.IdleIslandManager.getInstance()

@@ -21,6 +21,9 @@ import com.ltm.dynamichyper.core.ShizukuEngine
 import com.ltm.dynamichyper.data.PreferencesManager
 import com.ltm.dynamichyper.feature.islands.*
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import java.util.concurrent.ConcurrentHashMap
 
@@ -56,6 +59,8 @@ class DynamicNotificationService : NotificationListenerService() {
     private val lastContentPerSender = ConcurrentHashMap<String, String>()
     private val lastSenderTimestamp = ConcurrentHashMap<String, Long>()
     private val lastPostedTimestamp = ConcurrentHashMap<String, Long>()
+    // Key đang áp lại chính sách hiển thị (islandOnlyShade/hideOriginal): bỏ qua dedupe, không bung nổi lại.
+    private val policyReapplyKeys = java.util.Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
     private val intentionallyRemovedKeys = ConcurrentHashMap<String, Long>()
     private val activeNativeMediaKeys = ConcurrentHashMap.newKeySet<String>()
 
@@ -107,39 +112,71 @@ class DynamicNotificationService : NotificationListenerService() {
         idleIslandManager = IdleIslandManager(this, serviceScope, prefs)
         vpnIslandManager = VpnIslandManager(this)
         chargingIslandManager = ChargingIslandManager(this, serviceScope, prefs)
-        chargingIslandManager.startListening()
         ringerIslandManager = RingerIslandManager(this, serviceScope, prefs)
-        ringerIslandManager.startListening()
         bluetoothIslandManager = BluetoothIslandManager(this, serviceScope, prefs)
-        bluetoothIslandManager.startListening()
         callIslandManager = CallIslandManager(this, serviceScope, prefs)
         mediaIslandManager = MediaIslandManager(this, serviceScope, prefs)
-        mediaIslandManager.startListening()
         torchIslandManager = TorchIslandManager(this, serviceScope, prefs)
-        torchIslandManager.startListening()
+
+        // Mọi tính năng Đảo đều chạy/ngừng thật sự theo công tắc + trạng thái PRO.
+        bindIslandLifecycle(prefs.isChargingIslandEnabled, requiresPro = false,
+            onStart = { chargingIslandManager.startListening() },
+            onStop = { chargingIslandManager.stopListening() })
+        bindIslandLifecycle(prefs.isRingerIslandEnabled, requiresPro = false,
+            onStart = { ringerIslandManager.startListening() },
+            onStop = { ringerIslandManager.stopListening() })
+        bindIslandLifecycle(prefs.isBluetoothIslandEnabled, requiresPro = true,
+            onStart = { bluetoothIslandManager.startListening() },
+            onStop = { bluetoothIslandManager.stopListening() })
+        bindIslandLifecycle(prefs.isMediaIslandEnabled, requiresPro = false,
+            onStart = { mediaIslandManager.startListening() },
+            onStop = { mediaIslandManager.stopListening() })
+        bindIslandLifecycle(prefs.isTorchIslandEnabled, requiresPro = false,
+            onStart = { torchIslandManager.startListening() },
+            onStop = { torchIslandManager.stopListening() })
+        bindIslandLifecycle(prefs.isVpnIslandEnabled, requiresPro = true,
+            onStart = { vpnIslandManager.startListening() },
+            onStop = { vpnIslandManager.stopListening() })
+        // Các Đảo chỉ xuất hiện khi có sự kiện: khi tắt công tắc hoặc mất PRO thì ẩn ngay.
+        bindIslandLifecycle(prefs.isCallIslandEnabled, requiresPro = true,
+            onStart = {},
+            onStop = { callIslandManager.hideCallIsland() })
+        bindIslandLifecycle(prefs.isScreenRecordingIslandEnabled, requiresPro = true,
+            onStart = {},
+            onStop = { ScreenRecordingIslandManager.hideRecordingIsland(this) })
+        bindIslandLifecycle(prefs.isRideIslandEnabled, requiresPro = false,
+            onStart = {},
+            onStop = { RideIslandManager.hideRideIsland(this) })
+        bindIslandLifecycle(prefs.isBankIslandEnabled, requiresPro = true,
+            onStart = {},
+            onStop = { BankIslandManager.hideBankIsland(this) })
 
         serviceScope.launch {
-            kotlinx.coroutines.flow.combine(
-                prefs.isVpnIslandEnabled,
-                com.ltm.dynamichyper.billing.LicenseManager.state
-            ) { enabled, _ ->
-                enabled && com.ltm.dynamichyper.billing.LicenseManager.hasAccess(
-                    com.ltm.dynamichyper.billing.ProFeature.ADVANCED_ISLANDS
-                )
-            }.collect { shouldRun ->
-                if (shouldRun) {
-                    vpnIslandManager.startListening()
-                } else {
-                    vpnIslandManager.stopListening()
-                }
+            prefs.isMessageIslandEnabled.collect { enabled ->
+                if (!enabled) clearDynamicMessageIslands()
             }
         }
 
         serviceScope.launch {
-            prefs.isMediaIslandEnabled.collect { enabled ->
+            prefs.isNavIslandEnabled.collect { enabled ->
                 if (!enabled) {
-                    mediaIslandManager.hideMediaIsland()
+                    NavigationIslandManager.hideNavIsland(this@DynamicNotificationService)
+                    IdleIslandManager.setBlockerStatic("nav", false)
                 }
+            }
+        }
+
+        // Nếu PRO hết hạn/bị thu hồi trong lúc đang chạy: trả appops full-screen call về mặc định.
+        serviceScope.launch {
+            var wasPro = com.ltm.dynamichyper.billing.LicenseManager.isProActive
+            com.ltm.dynamichyper.billing.LicenseManager.state.collect {
+                val nowPro = com.ltm.dynamichyper.billing.LicenseManager.isProActive
+                if (wasPro && !nowPro) {
+                    withContext(Dispatchers.IO) {
+                        try { ShizukuEngine.blockAllFullScreenCalls(false) } catch (_: Throwable) {}
+                    }
+                }
+                wasPro = nowPro
             }
         }
 
@@ -154,6 +191,24 @@ class DynamicNotificationService : NotificationListenerService() {
             addAction(IslandTapActivity.ACTION_ISLAND_CLICKED)
             addAction(ACTION_ISLAND_DISMISSED)
         }
+        // Khi đổi "Chỉ hiện thông báo gốc"/"Ẩn thông báo gốc bị trùng" (hoặc PRO): áp lại cho thông báo đang hiện.
+        serviceScope.launch {
+            var first = true
+            combine(
+                prefs.isIslandOnlyShade,
+                prefs.isHideOriginalNotification,
+                com.ltm.dynamichyper.billing.LicenseManager.state
+            ) { onlyShade, hideOriginal, _ ->
+                val effectiveOnlyShade = onlyShade && com.ltm.dynamichyper.billing.LicenseManager.hasAccess(
+                    com.ltm.dynamichyper.billing.ProFeature.ISLAND_ONLY_SHADE
+                )
+                Pair(effectiveOnlyShade, hideOriginal)
+            }.distinctUntilChanged().collect {
+                if (first) { first = false; return@collect }
+                reapplyMessageNotificationPolicy()
+            }
+        }
+
         ContextCompat.registerReceiver(
             this,
             islandClickReceiver,
@@ -163,6 +218,72 @@ class DynamicNotificationService : NotificationListenerService() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
+
+    /**
+     * Bật/tắt thật sự một tính năng Đảo: theo dõi công tắc và trạng thái PRO,
+     * gọi onStart/onStop tương ứng (đăng ký/hủy receiver, callback, ẩn đảo).
+     */
+    private fun bindIslandLifecycle(
+        enabledFlow: Flow<Boolean>,
+        requiresPro: Boolean,
+        onStart: () -> Unit,
+        onStop: () -> Unit
+    ) {
+        serviceScope.launch {
+            combine(
+                enabledFlow,
+                com.ltm.dynamichyper.billing.LicenseManager.state
+            ) { enabled, _ ->
+                enabled && (!requiresPro || com.ltm.dynamichyper.billing.LicenseManager.hasAccess(
+                    com.ltm.dynamichyper.billing.ProFeature.ADVANCED_ISLANDS
+                ))
+            }.distinctUntilChanged().collect { shouldRun ->
+                if (shouldRun) onStart() else onStop()
+            }
+        }
+    }
+
+    /** Áp lại chính sách hiển thị (gốc/cầu nối) cho các thông báo app đang được theo dõi. */
+    private fun reapplyMessageNotificationPolicy() {
+        val trackedKeys = activeDynamicIslands.keys.toSet()
+        if (trackedKeys.isEmpty()) return
+        val current = try { activeNotifications } catch (_: Throwable) { null } ?: return
+        for (sbn in current) {
+            if (sbn.key !in trackedKeys) continue
+            if (sbn.packageName == packageName) continue
+            policyReapplyKeys.add(sbn.key)
+            lastNotificationContent.remove(sbn.key)
+            val normalizedTitle = normalizeConversationKey(
+                sbn.notification.extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString() ?: ""
+            )
+            lastContentPerSender.remove("${sbn.packageName}|$normalizedTitle")
+            try { onNotificationPosted(sbn) } catch (e: Exception) { Log.w(TAG, "reapply policy: ${e.message}") }
+        }
+    }
+
+    /** Ẩn toàn bộ Đảo tin nhắn của app, KHÔNG xóa thông báo gốc của người dùng. */
+    private fun clearDynamicMessageIslands() {
+        val nm = NotificationManagerCompat.from(this)
+        val islandIds = activeDynamicIslands.values.toSet()
+        for (id in islandIds) {
+            IslandProbe.cancelTrack(id)
+            ShizukuEngine.clearPostedActiveId(id)
+            try { nm.cancel(id) } catch (_: Throwable) {}
+        }
+        activeDynamicIslands.clear()
+        keyToIslandId.clear()
+        islandIdToSenderKey.clear()
+        expandingNotificationKeys.clear()
+        activeDismissJobs.values.forEach { it.cancel() }
+        activeDismissJobs.clear()
+        pendingOriginalCancelJobs.values.forEach { it.cancel() }
+        pendingOriginalCancelJobs.clear()
+        lastNotificationContent.clear()
+        lastContentPerSender.clear()
+        lastPostedTimestamp.clear()
+        idleIslandManager.onEventCountChanged(0)
+        idleIslandManager.reassert(force = true)
+    }
 
     override fun onListenerConnected() {
         super.onListenerConnected()
@@ -235,10 +356,16 @@ class DynamicNotificationService : NotificationListenerService() {
         }
 
         if (NavigationIslandManager.isNavNotification(sbn)) {
-            val title = sbn.notification.extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString() ?: ""
-            val content = sbn.notification.extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString() ?: ""
-            IdleIslandManager.setBlockerStatic("nav", true)
-            NavigationIslandManager.showNavIsland(this, title, content, sbn)
+            serviceScope.launch {
+                if (prefs.isNavIslandEnabled.first()) {
+                    val title = sbn.notification.extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString() ?: ""
+                    val content = sbn.notification.extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString() ?: ""
+                    IdleIslandManager.setBlockerStatic("nav", true)
+                    NavigationIslandManager.showNavIsland(this@DynamicNotificationService, title, content, sbn)
+                } else {
+                    IdleIslandManager.setBlockerStatic("nav", false)
+                }
+            }
             return
         }
 
@@ -480,6 +607,11 @@ class DynamicNotificationService : NotificationListenerService() {
         val notif = sbn.notification ?: return
         val now = System.currentTimeMillis()
         val hideOriginal = prefs.isHideOriginalNotification.first()
+        // "Chỉ hiện thông báo gốc" là tính năng PRO — không có license thì luôn coi như tắt.
+        val islandOnlyShade = prefs.isIslandOnlyShade.first() &&
+            com.ltm.dynamichyper.billing.LicenseManager.hasAccess(
+                com.ltm.dynamichyper.billing.ProFeature.ISLAND_ONLY_SHADE
+            )
         val suppressBubble = prefs.isSuppressChatBubble.first()
 
         // 1. Lọc & Dọn dẹp Group Summary (đặc biệt cho Zalo & Messenger để không còn thẻ bóng ma trùng lặp trên Trung tâm thông báo)
@@ -501,7 +633,7 @@ class DynamicNotificationService : NotificationListenerService() {
                 intentionallyRemovedKeys.entries.any { it.key.contains("|${sbn.packageName}|") && now - it.value < 5000L }
 
             if (hasLiveChild || hasActiveIslandForPkg || isMessagingApp(sbn)) {
-                if (hideOriginal && !hasLiveChild && !isDeviceLockedOrScreenOff()) {
+                if (hideOriginal && !islandOnlyShade && !hasLiveChild && !isDeviceLockedOrScreenOff()) {
                     // Thông báo con vừa được ẩn, xóa luôn thẻ Group Summary mồ côi của Zalo/Messenger để không bị trùng trên Trung tâm thông báo
                     try {
                         intentionallyRemovedKeys[sbn.key] = now
@@ -599,21 +731,22 @@ class DynamicNotificationService : NotificationListenerService() {
         val normalizedTitle = normalizeConversationKey(title)
         val senderKey = "${sbn.packageName}|$normalizedTitle"
         val contentKey = "${sbn.packageName}|$normalizedTitle|$text|${progressPercent ?: -1}"
+        val isPolicyReapply = policyReapplyKeys.remove(sbn.key)
         val lastAt = lastPostedTimestamp[contentKey] ?: 0L
         val isSameContentByKey = (lastNotificationContent[sbn.key] == contentKey)
         val isSameContentBySender = (!isMedia && !isAlarm && progressPercent == null && lastContentPerSender[senderKey] == contentKey)
 
-        if (isSameContentByKey && (isMedia || now - lastAt < 1500L)) return
-        if (isSameContentBySender && (isBubbleAttached || now - lastAt < 15000L)) {
+        if (!isPolicyReapply && isSameContentByKey && (isMedia || now - lastAt < 1500L)) return
+        if (!isPolicyReapply && isSameContentBySender && (isBubbleAttached || now - lastAt < 15000L)) {
             // Nếu Zalo/Messenger gửi thông báo thứ 2 có cùng nội dung tin nhắn đó mà KHÔNG phải Bubble -> ẩn thông báo gốc trùng lặp rồi thoát
-            if (hideOriginal && !isBubbleAttached && !sbn.isOngoing && !isDeviceLockedOrScreenOff()) {
+            if (hideOriginal && !islandOnlyShade && !isBubbleAttached && !sbn.isOngoing && !isDeviceLockedOrScreenOff()) {
                 cancelOriginalAndEmptyGroupSummary(sbn)
             }
             return
         }
 
         lastPostedTimestamp[contentKey] = now
-        val isNewMessage = !isSameContentByKey && !isSameContentBySender && !isMedia
+        val isNewMessage = !isPolicyReapply && !isSameContentByKey && !isSameContentBySender && !isMedia
         lastNotificationContent[sbn.key] = contentKey
         lastContentPerSender[senderKey] = contentKey
         lastSenderTimestamp[senderKey] = now
@@ -655,7 +788,8 @@ class DynamicNotificationService : NotificationListenerService() {
         // với âm thanh, rung và quyền lockscreen của chính app gốc (tránh lỡ thông báo).
         val lockedNow = isDeviceLockedOrScreenOff()
         val suppressFloat = !isAlarm && shouldSuppressFloatForDndOrLandscape()
-        val willCancelOriginal = !sbn.isOngoing &&
+        val willCancelOriginal = !islandOnlyShade &&
+            !sbn.isOngoing &&
             !isCallOrFullScreen &&
             !isMedia &&
             !isAlarm &&
@@ -663,7 +797,13 @@ class DynamicNotificationService : NotificationListenerService() {
             hideOriginal &&
             !isBubbleAttached &&
             !lockedNow
-        val showInNotificationShade = willCancelOriginal || isAlarm
+        // Island-only-shade: ẩn thẻ cầu nối của DynamicHyper khỏi Trung tâm thông báo
+        // (thông báo gốc của app vẫn được giữ nguyên và hiển thị bình thường).
+        val showInNotificationShade = NotificationPayloadBuilder.shouldShowBridgeInShade(
+            islandOnlyShade = islandOnlyShade,
+            willCancelOriginal = willCancelOriginal,
+            isAlarm = isAlarm
+        )
         AppLogger.i(TAG, "Notif ${sbn.packageName}: locked=$lockedNow, suppressFloat=$suppressFloat, cancelOriginal=$willCancelOriginal, shade=$showInNotificationShade")
         val preserveOriginalSound = prefs.isIslandSoundEnabled.first()
 

@@ -51,6 +51,7 @@ class RingerIslandManager(
     private var lastRingerMode: Int = -1
     private var isInitialized = false
     private var autoCollapseJob: Job? = null
+    private var registered = false
 
     private val ringerReceiver = object : BroadcastReceiver() {
         override fun onReceive(c: Context?, intent: Intent?) {
@@ -78,6 +79,7 @@ class RingerIslandManager(
     }
 
     fun startListening() {
+        if (registered) return
         LiquidIslandStateBus.clear(LiquidIslandStateBus.IslandKind.RINGER)
         IdleIslandManager.setBlockerStatic("ringer", false)
         IslandTapInterceptor.sync(context)
@@ -86,15 +88,19 @@ class RingerIslandManager(
         isInitialized = false
         try {
             context.registerReceiver(ringerReceiver, IntentFilter(AudioManager.RINGER_MODE_CHANGED_ACTION))
+            registered = true
         } catch (e: Exception) {
             Log.e(TAG, "Register ringerReceiver failed: ${e.message}")
         }
     }
 
     fun stopListening() {
-        try {
-            context.unregisterReceiver(ringerReceiver)
-        } catch (_: Exception) {}
+        if (registered) {
+            try {
+                context.unregisterReceiver(ringerReceiver)
+            } catch (_: Exception) {}
+            registered = false
+        }
         collapseToAppropriateState()
     }
 

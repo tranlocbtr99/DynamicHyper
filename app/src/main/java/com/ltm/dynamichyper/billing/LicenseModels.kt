@@ -38,6 +38,10 @@ enum class ProFeature(val title: String, val description: String) {
     ADVANCED_ISLANDS(
         "Bộ Đảo Chuyên Sâu & Liquid Glass",
         "Mở khóa Đảo Cuộc Gọi, Quay màn hình, Bluetooth, VPN, Viền Chất Lỏng & Dynamic Palette."
+    ),
+    ISLAND_ONLY_SHADE(
+        "Chỉ hiện thông báo gốc",
+        "Ẩn thẻ cầu nối của DynamicHyper khỏi Trung tâm thông báo, giữ nguyên thông báo gốc của ứng dụng."
     )
 }
 
@@ -65,14 +69,18 @@ data class LicenseState(
         if (!isVerified || planType == PlanType.FREE) return false
         // Chống tua ngược đồng hồ ngay cả khi app đang chạy trong RAM
         if (lastTrustedTimeMs > 0L && nowMs + 10 * 60 * 1000L < lastTrustedTimeMs) return false
-        if (planType == PlanType.LIFETIME || expiresAt == 0L) return true
+        // Chỉ gói LIFETIME mới được phép không có hạn. Mọi gói theo thời gian
+        // bắt buộc phải có expiresAt > 0, nếu không coi như không hợp lệ.
+        if (planType == PlanType.LIFETIME) return true
+        if (expiresAt <= 0L) return false
         val effectiveNow = maxOf(nowMs, lastTrustedTimeMs)
         return effectiveNow < expiresAt
     }
 
     fun remainingDays(nowMs: Long = System.currentTimeMillis()): Int {
         if (!isProActiveAt(nowMs)) return 0
-        if (planType == PlanType.LIFETIME || expiresAt == 0L) return Int.MAX_VALUE
+        if (planType == PlanType.LIFETIME) return Int.MAX_VALUE
+        if (expiresAt <= 0L) return 0
         val diff = expiresAt - maxOf(nowMs, lastTrustedTimeMs)
         if (diff <= 0L) return 0
         return ((diff + 86_399_999L) / 86_400_000L).toInt().coerceAtLeast(1)
