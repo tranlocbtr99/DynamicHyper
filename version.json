@@ -1,0 +1,6 @@
+{
+  "version": "2.8.7-beta",
+  "versionCode": 113,
+  "downloadUrl": "https://raw.githubusercontent.com/tranlocbtr99/DynamicHyper/main/release/DynamicHyper-v2.8.7-beta.apk",
+  "changelog": "- Thêm Đảo Chờ Tùy Chỉnh: tự đặt tên/chữ riêng (hiện bên phải), chọn 8 icon có sẵn hoặc ảnh cắt tròn từ thư viện, và chọn màu nhấn\n- Giữ đầy đủ tối ưu UI 120fps, chọn vị trí thời tiết GPS/tùy chọn, giá PRO 12k/36k/49k và sửa nút Tắt Nổi Gốc"
+}
