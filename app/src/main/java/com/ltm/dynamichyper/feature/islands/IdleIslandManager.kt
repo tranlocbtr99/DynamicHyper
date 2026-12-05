@@ -440,23 +440,23 @@ class IdleIslandManager(
             }
             val bigIslandArea = JSONObject().apply {
                 put("imageTextInfoLeft", leftInfo)
-                if (rightTitle.isNotEmpty()) {
-                    put("imageTextInfoRight", JSONObject().apply {
-                        put("type", 1)
-                        // Nhánh A/B P4: chỉ bật khi build với -PpayloadMode=rootTruePicInfo.
-                        if (com.ltm.dynamichyper.BuildConfig.PAYLOAD_MODE == "rootTruePicInfo") {
-                            put("picInfo", JSONObject().apply {
-                                put("type", 1)
-                                put("pic", "miui.focus.pic_$PIC_HIDDEN")
-                            })
-                        }
-                        put("textInfo", JSONObject().apply {
-                            put("title", rightTitle)
-                            put("content", "")
-                            put("showHighlightColor", pillRightText.isNotBlank())
+                // Luôn gắn imageTextInfoRight (dù rỗng) để HyperOS FocusPlugin không fallback
+                // sang viên thuốc mặc định. Khi width <= 4 thì rightTitle = "" nhưng vẫn cần picInfo.
+                put("imageTextInfoRight", JSONObject().apply {
+                    put("type", 1)
+                    // Nhánh A/B P4: chỉ bật khi build với -PpayloadMode=rootTruePicInfo.
+                    if (com.ltm.dynamichyper.BuildConfig.PAYLOAD_MODE == "rootTruePicInfo") {
+                        put("picInfo", JSONObject().apply {
+                            put("type", 1)
+                            put("pic", "miui.focus.pic_$PIC_HIDDEN")
                         })
+                    }
+                    put("textInfo", JSONObject().apply {
+                        put("title", rightTitle)
+                        put("content", "")
+                        put("showHighlightColor", pillRightText.isNotBlank())
                     })
-                }
+                })
             }
 
             val paramIsland = JSONObject().apply {

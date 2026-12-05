@@ -19,9 +19,9 @@ android {
             ?: "https://dynamichyper-api.tranlocbtr99.workers.dev"
         buildConfigField("String", "BILLING_BASE_URL", "\"$billingBaseUrl\"")
 
-        // Nhánh A/B payload (chỉ dùng cho APK thử nghiệm):
-        // legacy | rootTrue | rootTruePicInfo
-        val payloadMode = (project.findProperty("payloadMode") as? String) ?: "legacy"
+        // Payload mode mặc định: rootTruePicInfo (ép root.isShowNotification=true + picInfo cho Đảo Chờ).
+        // Build thử nghiệm khác: -PpayloadMode=legacy|rootTrue
+        val payloadMode = (project.findProperty("payloadMode") as? String) ?: "rootTruePicInfo"
         require(payloadMode in setOf("legacy", "rootTrue", "rootTruePicInfo")) {
             "payloadMode không hợp lệ: $payloadMode"
         }
