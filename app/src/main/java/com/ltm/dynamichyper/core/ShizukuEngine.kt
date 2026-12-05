@@ -367,7 +367,6 @@ object ShizukuEngine {
             add("setprop persist.sys.feature.island true")
         }
         add("settings put system notification_focus_protocol $targetProtocol")
-        add("cmd appops set $packageName AUTO_START allow")
         add("cmd appops set $packageName RUN_IN_BACKGROUND allow")
         add("cmd appops set $packageName RUN_ANY_IN_BACKGROUND allow")
         add("cmd appops set $packageName START_FOREGROUND allow")
@@ -381,9 +380,9 @@ object ShizukuEngine {
         add("pm grant $packageName android.permission.BLUETOOTH_CONNECT")
         add("pm grant $packageName android.permission.WRITE_SECURE_SETTINGS")
         // Quyền Promoted Live Updates chỉ tồn tại từ Android 16 (API 36 / HyperOS 3)
+        // POST_PROMOTED_NOTIFICATIONS là appop-permission, cấp qua cmd appops set (không dùng pm grant)
         if (sdkInt >= 36) {
             add("cmd appops set $packageName POST_PROMOTED_NOTIFICATIONS allow")
-            add("pm grant $packageName android.permission.POST_PROMOTED_NOTIFICATIONS")
         }
     }
 
