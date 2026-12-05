@@ -12,12 +12,20 @@ android {
         applicationId = "com.ltm.dynamichyper"
         minSdk = 33
         targetSdk = 37
-        versionCode = 116
-        versionName = "2.9.1"
+        versionCode = 117
+        versionName = "2.9.2-beta"
 
         val billingBaseUrl = (project.findProperty("BILLING_BASE_URL") as? String)
             ?: "https://dynamichyper-api.tranlocbtr99.workers.dev"
         buildConfigField("String", "BILLING_BASE_URL", "\"$billingBaseUrl\"")
+
+        // Nhánh A/B payload (chỉ dùng cho APK thử nghiệm):
+        // legacy | rootTrue | rootTruePicInfo
+        val payloadMode = (project.findProperty("payloadMode") as? String) ?: "legacy"
+        require(payloadMode in setOf("legacy", "rootTrue", "rootTruePicInfo")) {
+            "payloadMode không hợp lệ: $payloadMode"
+        }
+        buildConfigField("String", "PAYLOAD_MODE", "\"$payloadMode\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

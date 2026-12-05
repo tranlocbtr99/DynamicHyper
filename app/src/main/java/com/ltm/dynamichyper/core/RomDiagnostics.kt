@@ -120,6 +120,7 @@ object RomDiagnostics {
 
         sb.append("--- ROM ---\n")
         sb.append("Biến thể ROM: ${variant.label} (Android SDK ${Build.VERSION.SDK_INT})\n")
+        sb.append("Payload mode: ${com.ltm.dynamichyper.BuildConfig.PAYLOAD_MODE} • Phiên bản: ${com.ltm.dynamichyper.BuildConfig.VERSION_NAME} (${com.ltm.dynamichyper.BuildConfig.VERSION_CODE})\n")
         sb.append("ro.miui.region: ${prop("ro.miui.region").ifBlank { "(trống)" }}\n")
         sb.append("ro.product.mod_device: ${prop("ro.product.mod_device").ifBlank { "(trống)" }}\n")
         sb.append("ro.build.version.incremental: ${prop("ro.build.version.incremental").ifBlank { "(trống)" }}\n")
@@ -153,6 +154,9 @@ object RomDiagnostics {
 
         sb.append("--- Thông báo ---\n")
         sb.append("Thông báo ứng dụng được bật: ${safe { nm.areNotificationsEnabled() }}\n")
+        sb.append("Listener đang kết nối: ${ListenerWatchdog.isListenerConnected}\n")
+        sb.append("Watchdog: ${ListenerWatchdog.snapshot()}\n")
+        sb.append("Độ trễ notify gần nhất: ${ShizukuEngine.lastNotifyDelayMs}ms\n")
         val channel = try {
             nm.getNotificationChannel(FocusProtocolHelper.CHANNEL_ID)
         } catch (_: Throwable) {
@@ -164,7 +168,7 @@ object RomDiagnostics {
         ).append("\n")
         sb.append("Không làm phiền (1=tắt, 2=ưu tiên, 3=chặn hết, 4=báo thức): ${safe { nm.currentInterruptionFilter }}\n")
         sb.append(
-            "Standby bucket (10=active, 20=working, 30=frequent, 40=rare, 50=restricted): " +
+            "Standby bucket (5=exempted, 10=active, 20=working, 30=frequent, 40=rare, 45=restricted, 50=never): " +
                 safe {
                     (context.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager).appStandbyBucket
                 } + "\n"
@@ -210,6 +214,8 @@ object RomDiagnostics {
         val shizuku = ShizukuEngine.hasShizukuPermission()
         val isolatedSameBoot = ShizukuEngine.isIsolatedInCurrentBoot(context)
         return when {
+            !ListenerWatchdog.isListenerConnected ->
+                "Notification Listener CHƯA kết nối: đảo sẽ không hiển thị dù thông báo còn sống. Mở app hoặc chạy 'Sửa kết nối thông báo' để tự phục hồi."
             channelImportance != null && channelImportance < NotificationManager.IMPORTANCE_HIGH ->
                 "Kênh thông báo bị hạ mức quan trọng, đảo có thể không bung. Đặt lại kênh về mức cao."
             Build.VERSION.SDK_INT >= 36 && cn && !canPromote ->
@@ -223,7 +229,7 @@ object RomDiagnostics {
             s.lost > 0 ->
                 "Đảo bị hệ thống loại bỏ trên ROM không phải China. Cần thêm dữ liệu."
             else ->
-                "100% thông báo đảo (${s.alive}/${s.probed}) đều tồn tại hoàn hảo ở phía hệ thống!"
+                "${s.alive}/${s.probed} lần dò thấy thông báo còn sống (KHÔNG chứng minh đảo đã được vẽ) • ${s.superseded} lần dò bị thay thế • listener=${ListenerWatchdog.isListenerConnected}"
         }
     }
 }

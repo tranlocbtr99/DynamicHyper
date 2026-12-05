@@ -50,11 +50,12 @@ object IslandProbe {
         val gone: Int = 0,
         val superseded: Int = 0
     ) {
-        val probed: Int get() = alive + stripped + gone
+        val resolved: Int get() = alive + stripped + gone
+        val probed: Int get() = resolved + superseded
         val lost: Int get() = stripped + gone
 
         fun summary(): String =
-            "$alive còn tồn tại • $stripped mất dữ liệu đảo • $gone bị xóa • $superseded bị thay thế (tổng $probed lần dò)"
+            "$alive còn tồn tại • $stripped mất dữ liệu đảo • $gone bị xóa • $superseded bị thay thế (tổng $probed lần dò, phân giải được $resolved)"
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
