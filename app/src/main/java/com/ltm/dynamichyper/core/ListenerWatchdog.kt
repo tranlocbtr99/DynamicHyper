@@ -121,7 +121,9 @@ object ListenerWatchdog {
             return "Thiếu quyền truy cập thông báo"
         }
         lastHealAt = 0L // bỏ qua cooldown cho lần bấm thủ công
-        checkAndHeal(app)
+        kotlinx.coroutines.withContext(Dispatchers.IO) {
+            checkAndHeal(app)
+        }
         return snapshot()
     }
 
