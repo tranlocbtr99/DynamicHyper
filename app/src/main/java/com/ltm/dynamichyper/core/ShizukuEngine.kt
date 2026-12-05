@@ -39,6 +39,8 @@ object ShizukuEngine {
     var lastNotifyDelayMs: Long = -1L
         private set
 
+    private val optimizing = java.util.concurrent.atomic.AtomicBoolean(false)
+
     /**
      * Làm nóng khóa XMSF trước lần gửi đầu tiên của process.
      *
@@ -390,42 +392,50 @@ object ShizukuEngine {
      * Sau khi hàm này chạy xong, người dùng có thể tắt Gỡ lỗi không dây và tắt cả Tùy chọn nhà phát triển.
      */
     fun applyOneTouchOptimizations(context: Context, forceXmsfLock: Boolean = false): Boolean {
-        val packageName = context.packageName
-        val targetProtocol = FocusProtocolHelper.getFocusProtocolVersion(context)
-        val sdkInt = android.os.Build.VERSION.SDK_INT
-        val shizukuUid = getShizukuUidSafe()
-
-        val myUid = try { context.packageManager.getPackageUid(packageName, 0) } catch (_: Throwable) { -1 }
-        val commands = buildGrantCommandPlan(
-            packageName = packageName,
-            myUid = myUid,
-            targetProtocol = targetProtocol,
-            sdkInt = sdkInt,
-            shizukuUid = shizukuUid
-        )
-
-        var successCount = 0
-        for (cmd in commands) {
-            val (code, out) = execCommand(cmd)
-            Log.d(TAG, "Exec: $cmd -> code $code, out: $out")
-            if (isShellCommandCleanSuccess(code, out)) {
-                successCount++
-            } else {
-                AppLogger.w(TAG, "Bỏ qua lệnh không hỗ trợ trên ROM này: $cmd (exit=$code ${out.take(80)})")
-            }
+        if (!optimizing.compareAndSet(false, true)) {
+            Log.d(TAG, "applyOneTouchOptimizations đang chạy ở luồng khác -> bỏ qua lệnh gọi trùng")
+            return true
         }
-        NotificationFixEngine.addToMilletNoRestrict(listOf(packageName))
+        try {
+            val packageName = context.packageName
+            val targetProtocol = FocusProtocolHelper.getFocusProtocolVersion(context)
+            val sdkInt = android.os.Build.VERSION.SDK_INT
+            val shizukuUid = getShizukuUidSafe()
 
-        val xmsfOk = applyXmsfBypass(context, forceLock = forceXmsfLock)
-        if (successCount > 0 || xmsfOk) {
-            markOneTimeActivated(context)
-            AppLogger.i(
-                TAG,
-                "✓ Đã kích hoạt Chế độ Độc Lập 1-Chạm ($successCount/${commands.size} lệnh thành công, " +
-                    "XMSF=${lastXmsfReport?.tier?.name ?: xmsfOk})."
+            val myUid = try { context.packageManager.getPackageUid(packageName, 0) } catch (_: Throwable) { -1 }
+            val commands = buildGrantCommandPlan(
+                packageName = packageName,
+                myUid = myUid,
+                targetProtocol = targetProtocol,
+                sdkInt = sdkInt,
+                shizukuUid = shizukuUid
             )
+
+            var successCount = 0
+            for (cmd in commands) {
+                val (code, out) = execCommand(cmd)
+                Log.d(TAG, "Exec: $cmd -> code $code, out: $out")
+                if (isShellCommandCleanSuccess(code, out)) {
+                    successCount++
+                } else {
+                    AppLogger.w(TAG, "Bỏ qua lệnh không hỗ trợ trên ROM này: $cmd (exit=$code ${out.take(80)})")
+                }
+            }
+            NotificationFixEngine.addToMilletNoRestrict(listOf(packageName))
+
+            val xmsfOk = applyXmsfBypass(context, forceLock = forceXmsfLock)
+            if (successCount > 0 || xmsfOk) {
+                markOneTimeActivated(context)
+                AppLogger.i(
+                    TAG,
+                    "✓ Đã kích hoạt Chế độ Độc Lập 1-Chạm ($successCount/${commands.size} lệnh thành công, " +
+                        "XMSF=${lastXmsfReport?.tier?.name ?: xmsfOk})."
+                )
+            }
+            return successCount > 0 || xmsfOk
+        } finally {
+            optimizing.set(false)
         }
-        return successCount > 0 || xmsfOk
     }
 
     /**

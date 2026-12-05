@@ -54,14 +54,6 @@ class MainActivity : ComponentActivity() {
             Shizuku.addRequestPermissionResultListener(requestPermissionResultListener)
         } catch (_: Throwable) {}
 
-        // Nếu đã từng cấp quyền Shizuku từ trước -> tự động tối ưu ngầm trên IO
-        if (ShizukuEngine.isShizukuAvailable() && ShizukuEngine.hasShizukuPermission()) {
-            CoroutineScope(Dispatchers.IO).launch {
-                ShizukuEngine.applyOneTouchOptimizations(this@MainActivity)
-                com.ltm.dynamichyper.core.AppLogger.i("MainActivity", "Tự động áp dụng tối ưu hóa Shizuku & cấp Op 10020 thành công")
-            }
-        }
-
         // Tự động khởi động Đảo Chờ nếu đã bật trong thiết lập & đã chấp nhận điều khoản
         CoroutineScope(Dispatchers.Main).launch {
             if (!prefs.isTermsAccepted.first()) return@launch
