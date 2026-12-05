@@ -295,7 +295,14 @@ class IdleIslandManager(
                 }
 
                 val currentText = "$effectiveStyle|$notifTitle|$notifContent|$effectiveWidth|$isLocked|$hideShadeCard"
+                val stillActive = ShizukuEngine.isPostedActive(IDLE_ISLAND_ID)
                 if (!force && lastDispatchedWidgetText == currentText && instance?.isShowing == true) {
+                    return
+                }
+                // Khi force=true: chỉ bắn lại nếu nội dung thực sự đổi HOẶC thông báo 9999 đã không còn active.
+                // Tránh superseded dồn dập khi MainActivity/OverviewTab/LicenseManager gọi force=true cùng lúc.
+                if (force && stillActive && lastDispatchedWidgetText == currentText) {
+                    Log.d(TAG, "force=true nhưng nội dung không đổi và id=9999 vẫn active -> bỏ qua bắn đè")
                     return
                 }
                 lastDispatchedWidgetText = currentText

@@ -77,6 +77,8 @@ object ShizukuEngine {
         postedActiveIds.remove(id)
     }
 
+    fun isPostedActive(id: Int): Boolean = postedActiveIds.contains(id)
+
     enum class ShizukuStatus {
         READY,
         NO_PERMISSION,

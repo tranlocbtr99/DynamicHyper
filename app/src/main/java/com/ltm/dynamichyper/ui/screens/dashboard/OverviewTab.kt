@@ -481,7 +481,6 @@ internal fun OverviewTabScreen(
                             isOneTimeActivated = true
                         }
                         IdleIslandManager.resetCache()
-                        IdleIslandManager.showIdleIsland(context, idleIslandWidth, idleIslandStyle, force = true)
                         FocusProtocolHelper.sendVisualTestIsland(context)
                     }
                 }
