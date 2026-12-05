@@ -287,13 +287,15 @@ object ShizukuEngine {
         val ipcFirewallOk: Boolean = false,
         val ipcBackend: String = "none",
         val pkgNetOk: Boolean = false,
+        val chain3Ok: Boolean = false,
+        val bgNetOk: Boolean = false,
         val netPolicyOk: Boolean = false,
         val appOpsOk: Boolean = false,
         val forceStopOk: Boolean = false
     ) {
         fun summary(): String =
             "${tier.label} [ROM=${romVariant.name}, SDK=$sdkInt, shizukuUid=$shizukuUid, " +
-                "ipcFw=$ipcFirewallOk($ipcBackend), pkgNet=$pkgNetOk, netPolicy=$netPolicyOk, appOps=$appOpsOk, stop=$forceStopOk]"
+                "ipcFw=$ipcFirewallOk($ipcBackend), pkgNet=$pkgNetOk, chain3=$chain3Ok, bgNet=$bgNetOk, netPolicy=$netPolicyOk, appOps=$appOpsOk, stop=$forceStopOk]"
     }
 
     @Volatile
@@ -338,16 +340,34 @@ object ShizukuEngine {
         return false
     }
 
+    /**
+     * Chỉ coi là FULL_LOCKED khi CÓ deny thật trên firewall (IPC chain 9 thành công, hoặc
+     * OEM_DENY_3/chain3 đã bật + deny bit được verify bằng get-*).
+     *
+     * Lưu ý: `set-package-networking-enabled false` exit 0 chỉ đặt deny bit trong chain3 —
+     * nếu chain chưa bật (`chain:disabled`) thì bit đó KHÔNG có tác dụng (xác nhận từ
+     * `cmd connectivity help` trên thiết bị). `pkgNetOk` một mình không được tính là khóa đủ,
+     * vì nó khiến Wi-Fi (unmetered) vẫn qua được: XMSF sống lại khi bật Wi-Fi và xóa đảo.
+     */
     internal fun classifyXmsfTier(
         ipcFirewallOk: Boolean,
         pkgNetOk: Boolean,
         netPolicyOk: Boolean,
-        appOpsOk: Boolean
+        appOpsOk: Boolean,
+        chain3Ok: Boolean = false
     ): XmsfLockTier = when {
-        ipcFirewallOk || pkgNetOk -> XmsfLockTier.FULL_LOCKED
-        netPolicyOk || appOpsOk -> XmsfLockTier.PARTIAL_BG_ONLY
+        ipcFirewallOk || chain3Ok -> XmsfLockTier.FULL_LOCKED
+        netPolicyOk || appOpsOk || pkgNetOk -> XmsfLockTier.PARTIAL_BG_ONLY
         else -> XmsfLockTier.FAILED
     }
+
+    /** Output mẫu: `chain:enabled` / `chain:disabled`. */
+    internal fun parseChain3Enabled(output: String): Boolean =
+        output.contains("chain:enabled")
+
+    /** Output mẫu: `com.xiaomi.xmsf:deny`, `10207: deny`. */
+    internal fun parseNetworkingDeny(output: String): Boolean =
+        output.contains(":deny") || output.contains(": deny")
 
     /**
      * Tạo danh sách lệnh cấp quyền tương thích chuẩn từng phiên bản Android (13 / 14 / 15 / 16+)
@@ -443,11 +463,15 @@ object ShizukuEngine {
     }
 
     /**
-     * Khóa mạng và hạn chế nền `com.xiaomi.xmsf` tương thích đa ROM (Android 13–16, HyperOS 1–3):
-     * - KHÔNG bật `chain3` (`FIREWALL_CHAIN_STANDBY`) để tuyệt đối không ảnh hưởng mạng nền app khác.
+     * Khóa mạng và hạn chế nền `com.xiaomi.xmsf` tương thích đa ROM (Android 13–17, HyperOS 1–4):
+     * - Tầng chặn Wi-Fi + 4G thật: bật `FIREWALL_CHAIN_OEM_DENY_3` (`set-chain3-enabled true`)
+     *   TRƯỚC khi đặt deny bit (`set-package-networking-enabled false`) — theo `cmd connectivity help`,
+     *   deny bit "has no effect if the chain is disabled". Thiếu bước này thì Wi-Fi (unmetered)
+     *   vẫn qua được và XMSF xóa đảo mỗi khi bật Wi-Fi (đã xác minh trên onyx/OS4).
+     * - Kèm tắt allow bit nền (`set-background-networking-enabled-for-uid <uid> false`).
      * - Tự động bỏ qua an toàn trên ROM Global/EEA/Xiaomi.eu nếu Focus Island đang chạy bình thường (`canShowFocus != false` & `lost == 0`).
-     * - Phân tách chính xác tầng chặn mạng Wi-Fi+4G (`OEM_DENY_CHAIN=9` hoặc `set-package-networking-enabled false` trên API 34+)
-     *   với tầng hạn chế nền (`netpolicy` + `appops` + `standby-bucket` + `force-stop`), không bao giờ báo thành công giả.
+     * - Chỉ báo FULL_LOCKED khi verify bằng `get-chain3-enabled`/`get-package-networking-enabled`
+     *   thấy deny thật; không bao giờ báo thành công giả từ exit code.
      */
     fun applyXmsfBypass(context: Context, forceLock: Boolean = false): Boolean {
         val romVariant = RomDiagnostics.currentRomVariant()
@@ -504,12 +528,33 @@ object ShizukuEngine {
                 AppLogger.w(TAG, "ShizukuHook IPC cảnh báo: ${e.message}")
             }
 
-            // 2. Shell chặn mạng toàn phần (Wi-Fi + 4G) chỉ khả dụng từ Android 14 (API 34+) — KHÔNG dùng chain3!
-            val pkgNetOk = if (sdkInt >= 34) {
+            // 2. Shell chặn mạng toàn phần (Wi-Fi + 4G) qua OEM_DENY_3 (chain 3):
+            //    BẮT BUỘC bật chain trước — deny bit không có tác dụng khi chain disabled
+            //    (lỗi cũ: chỉ gọi set-package-networking-enabled, exit 0 nhưng Wi-Fi vẫn qua).
+            var pkgNetOk = false
+            var chain3Ok = false
+            var bgNetOk = false
+            run {
+                val (cChain, outChain) = execCommand("cmd connectivity set-chain3-enabled true")
+                val chainCmdOk = isShellCommandCleanSuccess(cChain, outChain)
                 val (c2, out2) = execCommand("cmd connectivity set-package-networking-enabled false com.xiaomi.xmsf")
-                isShellCommandCleanSuccess(c2, out2)
-            } else {
-                false
+                pkgNetOk = isShellCommandCleanSuccess(c2, out2)
+                val (cBg, outBg) = execCommand("cmd connectivity set-background-networking-enabled-for-uid $xmsfUid false")
+                bgNetOk = isShellCommandCleanSuccess(cBg, outBg)
+                // Verify trạng thái thật bằng get-* thay vì tin exit code:
+                //   get-chain3-enabled -> "chain:enabled" | "chain:disabled"
+                //   get-package-networking-enabled -> "com.xiaomi.xmsf:deny"
+                //   get-background-networking-enabled-for-uid -> "<uid>: deny"
+                val (_, outChainState) = execCommand("cmd connectivity get-chain3-enabled")
+                val (_, outPkgState) = execCommand("cmd connectivity get-package-networking-enabled com.xiaomi.xmsf")
+                val (_, outBgState) = execCommand("cmd connectivity get-background-networking-enabled-for-uid $xmsfUid")
+                chain3Ok = chainCmdOk && pkgNetOk && parseChain3Enabled(outChainState) && parseNetworkingDeny(outPkgState)
+                bgNetOk = bgNetOk && parseNetworkingDeny(outBgState)
+                AppLogger.i(
+                    TAG,
+                    "Chain3 verify: enabled=${parseChain3Enabled(outChainState)} ($outChainState), " +
+                        "pkg=${outPkgState}, bg=${outBgState}, chain3Ok=$chain3Ok, bgNetOk=$bgNetOk"
+                )
             }
 
             // 3. Ghi chính sách hạn chế nền bền vững xuống /data/system/netpolicy.xml & appops.xml
@@ -523,7 +568,7 @@ object ShizukuEngine {
             val netPolicyOk = ipcNetPolicyOk || isShellCommandCleanSuccess(cNet, outNet)
             val appOpsOk = isShellCommandCleanSuccess(cBg1, outBg1) || isShellCommandCleanSuccess(cBg2, outBg2)
             val forceStopOk = ipcForceStopOk || isShellCommandCleanSuccess(cStop, outStop)
-            val tier = classifyXmsfTier(ipcFirewallOk, pkgNetOk, netPolicyOk, appOpsOk)
+            val tier = classifyXmsfTier(ipcFirewallOk, pkgNetOk, netPolicyOk, appOpsOk, chain3Ok)
 
             val report = XmsfBypassReport(
                 tier = tier,
@@ -534,6 +579,8 @@ object ShizukuEngine {
                 ipcFirewallOk = ipcFirewallOk,
                 ipcBackend = ipcBackend,
                 pkgNetOk = pkgNetOk,
+                chain3Ok = chain3Ok,
+                bgNetOk = bgNetOk,
                 netPolicyOk = netPolicyOk,
                 appOpsOk = appOpsOk,
                 forceStopOk = forceStopOk
@@ -548,7 +595,7 @@ object ShizukuEngine {
                 }
                 XmsfLockTier.PARTIAL_BG_ONLY -> {
                     markOneTimeActivated(context)
-                    AppLogger.w(TAG, "⚠ Khóa XMSF mức nền (ROM chặn firewall Wi-Fi): ${report.summary()}")
+                    AppLogger.w(TAG, "⚠ Khóa XMSF mức nền (OEM_DENY_3/chain9 không khả dụng — Wi-Fi có thể vẫn qua được): ${report.summary()}")
                     return true
                 }
                 else -> {
@@ -621,9 +668,10 @@ object ShizukuEngine {
 
                 if (xmsfUid > 0) {
                     try { ShizukuHook.setPackageNetworkingDetailed(xmsfUid, true) } catch (_: Throwable) {}
-                    if (android.os.Build.VERSION.SDK_INT >= 34) {
-                        execCommand("cmd connectivity set-package-networking-enabled true com.xiaomi.xmsf")
-                    }
+                    // Mở khóa đúng thứ tự ngược với applyXmsfBypass: xóa deny bit -> cho phép nền -> tắt chain3.
+                    execCommand("cmd connectivity set-package-networking-enabled true com.xiaomi.xmsf")
+                    execCommand("cmd connectivity set-background-networking-enabled-for-uid $xmsfUid true")
+                    execCommand("cmd connectivity set-chain3-enabled false")
                     execCommand("cmd netpolicy remove restrict-background-blacklist $xmsfUid")
                     execCommand("cmd appops set com.xiaomi.xmsf RUN_IN_BACKGROUND allow")
                     execCommand("cmd appops set com.xiaomi.xmsf RUN_ANY_IN_BACKGROUND allow")

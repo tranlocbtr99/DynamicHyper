@@ -73,22 +73,32 @@ class XmsfMultiRomCompatibilityTest {
         assertFalse(a15Shell.any { it.contains("POST_PROMOTED_NOTIFICATIONS") })
         assertFalse(a15Shell.any { it.contains("setprop persist.sys.feature.island") })
 
-        // Android 16 (API 36) + Root (uid=0): có cả POST_PROMOTED_NOTIFICATIONS và setprop persist.sys.feature.island
+        // Android 16 (API 36) + Root (uid=0): POST_PROMOTED_NOTIFICATIONS cấp qua appops
+        // (đây là appop-permission, `pm grant` luôn ném SecurityException) + setprop persist.sys.feature.island
         val a16Root = ShizukuEngine.buildGrantCommandPlan("com.ltm.dynamichyper", 10287, 3, sdkInt = 36, shizukuUid = 0)
-        assertTrue(a16Root.any { it.contains("pm grant com.ltm.dynamichyper android.permission.POST_PROMOTED_NOTIFICATIONS") })
+        assertTrue(a16Root.any { it == "cmd appops set com.ltm.dynamichyper POST_PROMOTED_NOTIFICATIONS allow" })
+        assertFalse(a16Root.any { it.contains("pm grant com.ltm.dynamichyper android.permission.POST_PROMOTED_NOTIFICATIONS") })
         assertTrue(a16Root.any { it == "setprop persist.sys.feature.island true" })
         assertFalse(a16Root.any { it.contains("set-chain3-enabled") })
     }
 
     @Test
     fun classifyXmsfTier_andShellCleanSuccess_neverReportFalsePositiveNetworkLock() {
+        // IPC firewall chain 9 thành công -> FULL
         assertEquals(
             ShizukuEngine.XmsfLockTier.FULL_LOCKED,
             ShizukuEngine.classifyXmsfTier(ipcFirewallOk = true, pkgNetOk = false, netPolicyOk = false, appOpsOk = false)
         )
+        // OEM_DENY_3 (chain3) đã bật + deny bit được verify -> FULL (chặn cả Wi-Fi)
         assertEquals(
             ShizukuEngine.XmsfLockTier.FULL_LOCKED,
-            ShizukuEngine.classifyXmsfTier(ipcFirewallOk = false, pkgNetOk = true, netPolicyOk = true, appOpsOk = true)
+            ShizukuEngine.classifyXmsfTier(ipcFirewallOk = false, pkgNetOk = true, netPolicyOk = true, appOpsOk = true, chain3Ok = true)
+        )
+        // CHỈ set-package-networking-enabled (deny bit) mà chain3 chưa verify -> KHÔNG được FULL:
+        // trên thiết bị thật, bit này vô hiệu khi chain disabled, Wi-Fi vẫn qua và XMSF xóa đảo.
+        assertEquals(
+            ShizukuEngine.XmsfLockTier.PARTIAL_BG_ONLY,
+            ShizukuEngine.classifyXmsfTier(ipcFirewallOk = false, pkgNetOk = true, netPolicyOk = true, appOpsOk = true, chain3Ok = false)
         )
         assertEquals(
             ShizukuEngine.XmsfLockTier.PARTIAL_BG_ONLY,
@@ -98,6 +108,14 @@ class XmsfMultiRomCompatibilityTest {
             ShizukuEngine.XmsfLockTier.FAILED,
             ShizukuEngine.classifyXmsfTier(ipcFirewallOk = false, pkgNetOk = false, netPolicyOk = false, appOpsOk = false)
         )
+
+        // Parse output thật của `cmd connectivity get-*` (đã kiểm chứng trên onyx Android 17)
+        assertTrue(ShizukuEngine.parseChain3Enabled("chain:enabled"))
+        assertFalse(ShizukuEngine.parseChain3Enabled("chain:disabled"))
+        assertTrue(ShizukuEngine.parseNetworkingDeny("com.xiaomi.xmsf:deny"))
+        assertTrue(ShizukuEngine.parseNetworkingDeny("10207: deny"))
+        assertFalse(ShizukuEngine.parseNetworkingDeny("com.xiaomi.xmsf:allow"))
+        assertFalse(ShizukuEngine.parseNetworkingDeny("10207: allow"))
 
         assertTrue(ShizukuEngine.isShellCommandCleanSuccess(0, ""))
         assertFalse(ShizukuEngine.isShellCommandCleanSuccess(0, "java.lang.SecurityException: Permission Denial"))

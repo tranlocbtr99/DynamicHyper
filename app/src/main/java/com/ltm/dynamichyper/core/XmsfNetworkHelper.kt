@@ -55,8 +55,11 @@ object XmsfNetworkHelper {
             }
 
             // 1. Thử khóa nhanh qua ShizukuHook IPC trực tiếp (không cần chờ UserService bind)
+            //    CHỈ coi là thành công nếu firewall chain thật sự được đặt (firewallChainOk).
+            //    netPolicyOk một mình chỉ là REJECT_METERED_BACKGROUND — Wi-Fi unmetered vẫn qua.
             try {
-                if (ShizukuHook.setPackageNetworkingEnabled(uid, enabled)) {
+                val detailed = ShizukuHook.setPackageNetworkingDetailed(uid, enabled)
+                if (detailed.firewallChainOk) {
                     if (!enabled) isBlockedInCurrentSession = true
                     Log.d(TAG, "✓ Đã đặt mạng XMSF = $enabled qua ShizukuHook IPC (uid=$uid)")
                     return true
@@ -89,17 +92,24 @@ object XmsfNetworkHelper {
             }
             if (userServiceResult == true) return true
 
-            // 3. Fallback sang lệnh Shell (Android ConnectivityManager nhận "true"/"false")
+            // 3. Fallback sang lệnh Shell: BẮT BUỘC bật OEM_DENY_3 (chain3) TRƯỚC deny bit,
+            //    nếu không deny bit không có tác dụng và Wi-Fi vẫn qua được (xem ShizukuEngine).
             val rule = if (enabled) "true" else "false"
             if (!enabled) {
                 ShizukuEngine.execCommand("cmd connectivity set-chain3-enabled true")
+                ShizukuEngine.execCommand("cmd connectivity set-package-networking-enabled $rule $XMSF_PACKAGE")
+                ShizukuEngine.execCommand("cmd connectivity set-background-networking-enabled-for-uid $uid false")
+                val (_, chainState) = ShizukuEngine.execCommand("cmd connectivity get-chain3-enabled")
+                val (_, pkgState) = ShizukuEngine.execCommand("cmd connectivity get-package-networking-enabled $XMSF_PACKAGE")
+                val ok = ShizukuEngine.parseChain3Enabled(chainState) && ShizukuEngine.parseNetworkingDeny(pkgState)
+                if (ok) isBlockedInCurrentSession = true
+                return ok
             }
-            val (c2, _) = ShizukuEngine.execCommand("cmd connectivity set-package-networking-enabled $rule $XMSF_PACKAGE")
-            val ok = c2 == 0
-            if (ok) {
-                isBlockedInCurrentSession = !enabled
-            }
-            return ok
+            ShizukuEngine.execCommand("cmd connectivity set-package-networking-enabled $rule $XMSF_PACKAGE")
+            ShizukuEngine.execCommand("cmd connectivity set-background-networking-enabled-for-uid $uid true")
+            ShizukuEngine.execCommand("cmd connectivity set-chain3-enabled false")
+            isBlockedInCurrentSession = false
+            return true
 
         } catch (e: Throwable) {
             Log.e(TAG, "Lỗi trong setXmsfNetworkingEnabled: ${e.message}", e)
