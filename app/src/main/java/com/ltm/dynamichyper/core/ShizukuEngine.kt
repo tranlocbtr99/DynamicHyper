@@ -79,6 +79,9 @@ object ShizukuEngine {
 
     fun isPostedActive(id: Int): Boolean = postedActiveIds.contains(id)
 
+    /** True nếu XMSF đã bị khóa đầy đủ (FULL_LOCKED) trong phiên này. */
+    fun isXmsfLocked(): Boolean = lastXmsfReport?.tier == XmsfLockTier.FULL_LOCKED
+
     enum class ShizukuStatus {
         READY,
         NO_PERMISSION,

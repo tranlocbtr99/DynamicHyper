@@ -146,6 +146,14 @@ class IdleIslandManager(
                     return
                 }
 
+                // Chỉ gửi Đảo Chờ khi XMSF đã khóa xong (tránh gửi sớm -> bị xóa sau 1.5s).
+                // Ngoại lệ: force=true từ user action (bật/tắt setting) vẫn cho phép gửi.
+                if (!force && !com.ltm.dynamichyper.core.ShizukuEngine.isXmsfLocked()) {
+                    val tierName = com.ltm.dynamichyper.core.ShizukuEngine.lastXmsfReport?.tier?.name ?: "null"
+                    Log.d(TAG, "Hoãn Đảo Chờ: XMSF chưa khóa xong (tier=$tierName)")
+                    return
+                }
+
                 val effectiveWidth = if (width > 0) width else 10
                 val sidePad = computeMinimalSidePad(effectiveWidth, resolvePadChar())
 

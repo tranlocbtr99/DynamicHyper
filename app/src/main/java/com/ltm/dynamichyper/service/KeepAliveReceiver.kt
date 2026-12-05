@@ -35,7 +35,12 @@ class KeepAliveReceiver : BroadcastReceiver() {
                 val style = prefs.idleIslandStyle.first()
 
                 if (isIdle) {
-                    IdleIslandManager.showIdleIsland(context.applicationContext, width, style)
+                    // BOOT_COMPLETED/MY_PACKAGE_REPLACED: force=true để bypass XMSF lock check
+                    // (user action: reboot/update). Các trường hợp khác (USER_PRESENT, POWER_CONNECTED)
+                    // sẽ dùng force=false và chờ XMSF lock.
+                    val isBootOrUpdate = action == Intent.ACTION_BOOT_COMPLETED ||
+                        action == Intent.ACTION_MY_PACKAGE_REPLACED
+                    IdleIslandManager.showIdleIsland(context.applicationContext, width, style, force = isBootOrUpdate)
                 }
 
                 val isBootOrUpdate = action == Intent.ACTION_BOOT_COMPLETED ||

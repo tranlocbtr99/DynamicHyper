@@ -55,6 +55,7 @@ class MainActivity : ComponentActivity() {
         } catch (_: Throwable) {}
 
         // Tự động khởi động Đảo Chờ nếu đã bật trong thiết lập & đã chấp nhận điều khoản
+        // force=false (mặc định) -> sẽ chờ XMSF lock trong dispatchDirect
         CoroutineScope(Dispatchers.Main).launch {
             if (!prefs.isTermsAccepted.first()) return@launch
             val isIdle = prefs.isIdleIslandEnabled.first()
