@@ -41,6 +41,9 @@ class KeepAliveReceiver : BroadcastReceiver() {
                 val isBootOrUpdate = action == Intent.ACTION_BOOT_COMPLETED ||
                     action == Intent.ACTION_MY_PACKAGE_REPLACED
                 if (isBootOrUpdate) {
+                    // Luôn khởi động watchdog sau cập nhật/khởi động lại, kể cả khi người dùng
+                    // không bật KeepAlive: đây là lúc listener dễ bị dead-binding nhất.
+                    com.ltm.dynamichyper.core.ListenerWatchdog.ensureStarted(context.applicationContext)
                     val isPersistent = prefs.isPersistentMode.first()
                     val isHeartbeat = prefs.isNotifFixHeartbeatEnabled.first()
                     if (isPersistent || isHeartbeat) {

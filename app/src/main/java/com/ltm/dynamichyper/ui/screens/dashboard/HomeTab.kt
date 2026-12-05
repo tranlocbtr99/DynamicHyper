@@ -441,9 +441,6 @@ internal fun HomeTabScreen(
                             onDismiss = { showDemoSheet = false },
                             onTestStandard = {
                                 FocusProtocolHelper.sendVisualTestIsland(context)
-                                if (isIdleEnabled) {
-                                    IdleIslandManager.showIdleIsland(context, idleWidth, idleStyle, force = true)
-                                }
                                 Toast.makeText(context, "Đã bắn Đảo Test tiêu chuẩn!", Toast.LENGTH_SHORT).show()
                             },
                             onTestRideGrab = {

@@ -32,6 +32,45 @@ object ShizukuEngine {
     private val notifyMutex = Mutex()
     private val postedActiveIds = java.util.concurrent.ConcurrentHashMap.newKeySet<Int>()
 
+    @Volatile
+    private var prewarmedThisProcess = false
+
+    @Volatile
+    var lastNotifyDelayMs: Long = -1L
+        private set
+
+    /**
+     * Làm nóng khóa XMSF trước lần gửi đầu tiên của process.
+     *
+     * `postNotificationSafely` giữ `notifyMutex` và chạy `applyXmsfBypass()` TRƯỚC khi notify.
+     * Trên máy China, lần đầu có thể mất 2-8 giây (6 lệnh shell + force-stop XMSF), khiến người
+     * dùng bấm Test/Đảo lần đầu tưởng app "liệt" rồi bấm lại. Prewarm lúc mở app/listener connect
+     * để lần gửi thật gần như tức thời.
+     */
+    suspend fun prewarmXmsfBypass(context: Context) {
+        if (prewarmedThisProcess) return
+        if (!hasShizukuPermission()) return
+        if (!RomDiagnostics.isXmsfInstalled(context)) {
+            prewarmedThisProcess = true
+            return
+        }
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            notifyMutex.withLock {
+                if (prewarmedThisProcess) return@withLock
+                try {
+                    if (!XmsfNetworkHelper.isBlockedInCurrentSession) {
+                        applyXmsfBypass(context.applicationContext)
+                    }
+                } catch (t: Throwable) {
+                    AppLogger.w(TAG, "Prewarm XMSF gặp lỗi: ${t.message}")
+                } finally {
+                    prewarmedThisProcess = true
+                }
+            }
+        }
+    }
+
+
     fun clearPostedActiveId(id: Int) {
         postedActiveIds.remove(id)
     }
@@ -643,6 +682,7 @@ object ShizukuEngine {
             return
         }
 
+        val notifyStartedAt = android.os.SystemClock.elapsedRealtime()
         var path: String = ""
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             notifyMutex.withLock {
@@ -696,6 +736,8 @@ object ShizukuEngine {
             }
         }
         if (path.isEmpty()) return
+        lastNotifyDelayMs = android.os.SystemClock.elapsedRealtime() - notifyStartedAt
+        Log.d(TAG, "notifyDelayMs=$lastNotifyDelayMs (id=$id, path=$path)")
         if (!skipProbe) {
             IslandProbe.track(context, id, path)
         }

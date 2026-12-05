@@ -76,6 +76,7 @@ class KeepAliveService : Service() {
         }
 
         startForegroundCompat()
+        com.ltm.dynamichyper.core.ListenerWatchdog.ensureStarted(applicationContext)
         rebindListener()
         schedulePeriodicRebind()
         scheduleOptionalHeartbeat()

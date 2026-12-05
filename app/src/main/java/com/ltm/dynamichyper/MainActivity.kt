@@ -135,6 +135,13 @@ class MainActivity : ComponentActivity() {
                 com.ltm.dynamichyper.core.AppLogger.e("MainActivity", "Lỗi khởi động KeepAliveService: ${e.message}")
             }
 
+            // Watchdog phải chạy cả khi listener đang chết (dead-binding sau cập nhật).
+            com.ltm.dynamichyper.core.ListenerWatchdog.ensureStarted(applicationContext)
+            // Làm nóng khóa XMSF trước lần gửi đầu tiên để Test/Đảo không bị trễ 2-8 giây.
+            lifecycleScope.launch {
+                com.ltm.dynamichyper.core.ShizukuEngine.prewarmXmsfBypass(applicationContext)
+            }
+
             try {
                 if (prefs.isIdleIslandEnabled.first()) {
                     val width = prefs.idleIslandWidth.first()

@@ -251,6 +251,36 @@ fun DiagnosticLogDialog(
                     }
                 }
 
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Button(
+                    onClick = {
+                        scope.launch {
+                            if (!com.ltm.dynamichyper.core.PermissionHelper.isNotificationAccessGranted(context)) {
+                                Toast.makeText(context, "Hãy bật quyền truy cập thông báo cho Dynamic Hyper", Toast.LENGTH_LONG).show()
+                                try {
+                                    context.startActivity(
+                                        android.content.Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+                                            .apply { flags = android.content.Intent.FLAG_ACTIVITY_NEW_TASK }
+                                    )
+                                } catch (_: Throwable) {}
+                            } else {
+                                Toast.makeText(context, "Đang kiểm tra kết nối…", Toast.LENGTH_SHORT).show()
+                                val result = com.ltm.dynamichyper.core.ListenerWatchdog.healNow(context)
+                                Toast.makeText(context, result, Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(containerColor = AppleBlue.copy(alpha = 0.85f)),
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(vertical = 10.dp)
+                ) {
+                    Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Sửa Kết Nối Thông Báo", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
+
                 Spacer(modifier = Modifier.height(12.dp))
 
                 // Thanh hành động (Sao chép, Xuất file chia sẻ, Xóa)

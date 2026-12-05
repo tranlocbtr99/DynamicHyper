@@ -290,6 +290,10 @@ class DynamicNotificationService : NotificationListenerService() {
         Log.i(TAG, "NotificationListener Connected successfully")
         ListenerWatchdog.isListenerConnected = true
         ListenerWatchdog.start(this, serviceScope)
+        // Làm nóng XMSF ngay khi listener sống để lần gửi đảo đầu tiên không bị trễ.
+        serviceScope.launch {
+            ShizukuEngine.prewarmXmsfBypass(applicationContext)
+        }
         // Dọn sạch các thẻ thông báo mồ côi (id >= 20000) còn sót từ phiên trước khi app bị kill/cập nhật
         cleanupOrphanOwnNotifications()
         idleIslandManager.isShowing = false
@@ -1344,7 +1348,8 @@ class DynamicNotificationService : NotificationListenerService() {
             "com.lbe.security.miui",
             "com.miui.securitycenter",
             "com.xiaomi.xmsf",
-            "com.miui.screenshot"
+            "com.miui.screenshot",
+            "com.miui.screenrecorder"
         )
         private val MESSAGING_KEYWORDS = listOf(
             "zalo", "orca", "messenger", "whatsapp", "telegram", "viber",
