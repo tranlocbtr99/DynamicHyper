@@ -443,6 +443,13 @@ class IdleIslandManager(
                 if (rightTitle.isNotEmpty()) {
                     put("imageTextInfoRight", JSONObject().apply {
                         put("type", 1)
+                        // Nhánh A/B P4: chỉ bật khi build với -PpayloadMode=rootTruePicInfo.
+                        if (com.ltm.dynamichyper.BuildConfig.PAYLOAD_MODE == "rootTruePicInfo") {
+                            put("picInfo", JSONObject().apply {
+                                put("type", 1)
+                                put("pic", "miui.focus.pic_$PIC_HIDDEN")
+                            })
+                        }
                         put("textInfo", JSONObject().apply {
                             put("title", rightTitle)
                             put("content", "")

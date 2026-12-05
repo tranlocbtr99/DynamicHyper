@@ -401,6 +401,10 @@ object FocusProtocolHelper {
             // Chuẩn hyperisland_kit của HyperBridge: trường "protocol" trong JSON param_v2 luôn là 1
             // để FocusPlugin.createStandardTemplate dựng đầy đủ islandExpandedView khi người dùng chạm vào đảo.
             paramV2.addProperty("protocol", 1)
+            // Nhánh A/B P4: chỉ bật khi build với -PpayloadMode=rootTrue / rootTruePicInfo.
+            if (com.ltm.dynamichyper.BuildConfig.PAYLOAD_MODE != "legacy") {
+                root.addProperty("isShowNotification", true)
+            }
             gson.toJson(root)
         } catch (_: Exception) {
             json
