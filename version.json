@@ -1,6 +1,6 @@
 {
-  "version": "2.8.7-beta",
-  "versionCode": 113,
-  "downloadUrl": "https://raw.githubusercontent.com/tranlocbtr99/DynamicHyper/main/release/DynamicHyper-v2.8.7-beta.apk",
-  "changelog": "- Thêm Đảo Chờ Tùy Chỉnh: tự đặt tên/chữ riêng (hiện bên phải), chọn 8 icon có sẵn hoặc ảnh cắt tròn từ thư viện, và chọn màu nhấn\n- Giữ đầy đủ tối ưu UI 120fps, chọn vị trí thời tiết GPS/tùy chọn, giá PRO 12k/36k/49k và sửa nút Tắt Nổi Gốc"
+  "version": "2.9.4",
+  "versionCode": 119,
+  "downloadUrl": "https://raw.githubusercontent.com/tranlocbtr99/DynamicHyper/main/release/DynamicHyper-v2.9.4.apk",
+  "changelog": "• Giao diện Kính Lỏng (Liquid Glass) mới gọn gàng, mượt 120Hz\n• Thêm Đảo Chờ Âm Lịch Việt Nam & mở rộng chỉnh độ rộng viên thuốc cho mọi kiểu đảo\n• Thêm QR Ngân Hàng (VietQR / ảnh QR cá nhân) ngay trên đảo mở rộng\n• Gỡ Đảo Âm lượng để tương thích 100% app Ngân hàng & VNeID"
 }
