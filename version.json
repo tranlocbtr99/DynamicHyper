@@ -1,6 +1,6 @@
 {
-  "version": "2.9.4",
-  "versionCode": 119,
-  "downloadUrl": "https://raw.githubusercontent.com/tranlocbtr99/DynamicHyper/main/release/DynamicHyper-v2.9.4.apk",
-  "changelog": "• Giao diện Kính Lỏng (Liquid Glass) mới gọn gàng, mượt 120Hz\n• Thêm Đảo Chờ Âm Lịch Việt Nam & mở rộng chỉnh độ rộng viên thuốc cho mọi kiểu đảo\n• Thêm QR Ngân Hàng (VietQR / ảnh QR cá nhân) ngay trên đảo mở rộng\n• Gỡ Đảo Âm lượng để tương thích 100% app Ngân hàng & VNeID"
+  "version": "2.9.13",
+  "versionCode": 128,
+  "downloadUrl": "https://raw.githubusercontent.com/tranlocbtr99/DynamicHyper/main/release/DynamicHyper-v2.9.13.apk",
+  "changelog": "• Sửa lỗi và tối ưu hiệu năng hiển thị."
 }
