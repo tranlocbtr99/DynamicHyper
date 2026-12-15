@@ -1,6 +1,6 @@
 {
-  "version": "2.9.15",
-  "versionCode": 135,
-  "downloadUrl": "https://raw.githubusercontent.com/tranlocbtr99/DynamicHyper/main/release/DynamicHyper-v2.9.15.apk",
-  "changelog": "Tối ưu thông báo và nâng cấp chống trễ thông báo"
+  "version": "2.9.16",
+  "versionCode": 136,
+  "downloadUrl": "https://raw.githubusercontent.com/tranlocbtr99/DynamicHyper/main/release/DynamicHyper-v2.9.16.apk",
+  "changelog": "Vá lỗi bảo mật"
 }
